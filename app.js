@@ -13,7 +13,7 @@
  * Duration = (end ?? now) - start - paused time, so the timer stays correct across
  * reloads, closed tabs, locked phones and restarts.
  */
-const APP_VERSION = '12'; // bump on every release; must match VERSION in service-worker.js
+const APP_VERSION = '13'; // bump on every release; must match VERSION in service-worker.js
 const KEY = 'session-timer.v1';
 
 // Hourly "Still studying?" reminders (see worker/). Locally the app talks to `wrangler dev`.
@@ -77,7 +77,7 @@ const I18N = {
     typeWork: 'Work stopwatch (time + earnings)', earnings: 'Earnings', addEarning: '+ Add',
     totalEarned: 'Total earned', perHour: 'Per hour', earningsPh: 'Amount earned', addEarningTitle: 'Add earnings',
     editEarning: 'Edit earnings', badAmount: 'Enter an amount greater than 0.', noEarnings: 'No earnings added yet.',
-    currency: 'Currency', earningsToggle: 'Earnings', deleteEarningQ: 'Delete this entry?',
+    currency: 'Currency', earningsToggle: 'Earnings', job: 'Job', amount: 'Amount', noJob: 'No job', deleteEarningQ: 'Delete this entry?',
     typeTimer: 'Stopwatch (track time spent)', typeStreak: 'Streak (time since last slip)', add: 'Add',
     settings: 'Settings', appearance: 'Appearance', themeSystem: 'System', themeLight: 'Light', themeDark: 'Dark',
     language: 'Language', timeFormat: 'Time format', auto: 'Auto', weekStart: 'Week starts on',
@@ -139,7 +139,7 @@ const I18N = {
     typeWork: 'Radna štoperica (vrijeme + zarada)', earnings: 'Zarada', addEarning: '+ Dodaj',
     totalEarned: 'Ukupno zarađeno', perHour: 'Po satu', earningsPh: 'Zarađeni iznos', addEarningTitle: 'Dodaj zaradu',
     editEarning: 'Uredi zaradu', badAmount: 'Unesi iznos veći od 0.', noEarnings: 'Još nema unosa zarade.',
-    currency: 'Valuta', earningsToggle: 'Zarada', deleteEarningQ: 'Obrisati ovaj unos?',
+    currency: 'Valuta', earningsToggle: 'Zarada', job: 'Posao', amount: 'Iznos', noJob: 'Bez posla', deleteEarningQ: 'Obrisati ovaj unos?',
     typeTimer: 'Štoperica (utrošeno vrijeme)', typeStreak: 'Niz (vrijeme bez posrtaja)', add: 'Dodaj',
     settings: 'Postavke', appearance: 'Izgled', themeSystem: 'Sistem', themeLight: 'Svijetlo', themeDark: 'Tamno',
     language: 'Jezik', timeFormat: 'Format vremena', auto: 'Auto', weekStart: 'Sedmica počinje',
@@ -331,6 +331,10 @@ function normalize(s) {
       }
     }
   }
+  s.earnings.forEach((e) => {
+    const a = s.activities.find((y) => y.id === e.activityId);
+    if (!e.subjectId || !a.subjects.some((sb) => sb.id === e.subjectId)) e.subjectId = null;
+  });
   s.sessions.forEach((x) => {
     const a = s.activities.find((y) => y.id === x.activityId);
     if (!x.subjectId || !a.subjects.some((sb) => sb.id === x.subjectId)) x.subjectId = null;
@@ -665,20 +669,22 @@ function currentSubjectId(sel, run) {
 }
 
 function subjectTotals(sel) {
-  const rows = sel.subjects.map((sb) => ({ id: sb.id, name: sb.name, total: 0, count: 0 }));
-  const none = { id: '', name: t('noSubject'), total: 0, count: 0 };
+  const rows = sel.subjects.map((sb) => ({ id: sb.id, name: sb.name, total: 0, count: 0, earned: 0 }));
+  const none = { id: '', name: t('noSubject'), total: 0, count: 0, earned: 0 };
   for (const s of sessionsFor(sel.id)) {
     const row = rows.find((r) => r.id === s.subjectId) || none;
     row.total += dur(s);
     row.count += 1;
   }
-  if (none.count) rows.push(none);
+  for (const e of earningsFor(sel.id)) (rows.find((r) => r.id === e.subjectId) || none).earned += e.amount;
+  if (none.count || none.earned) rows.push(none);
   return rows;
 }
 
 function renderSubjects(sel, run) {
   const isTimer = sel.type === 'timer';
   $('#subject-row').hidden = !isTimer;
+  $('#subject-row .label-small').textContent = sel.earnings ? t('job') : t('subject');
   $('#by-subject-title').hidden = !isTimer || !sel.subjects.length;
   if (!isTimer) { $('#by-subject').innerHTML = ''; return; }
 
@@ -693,7 +699,7 @@ function renderSubjects(sel, run) {
   $('#by-subject').innerHTML = rows.map((r) => `<li>
     <button class="item subject-row" ${r.id ? `data-edit-subject="${r.id}"` : 'disabled'} style="--c:${sel.color}">
       <span class="bar" style="width:${(r.total / max) * 100}%"></span>
-      <span class="main"><span class="title">${esc(r.name)}</span><span class="sub">${plural(r.count, 'session')}</span></span>
+      <span class="main"><span class="title">${esc(r.name)}</span><span class="sub">${plural(r.count, 'session')}${sel.earnings ? ` · ${money(r.earned)}` : ''}</span></span>
       <span class="dur" data-live-subject="${sel.id}|${r.id}">${human(r.total)}</span>
     </button></li>`).join('');
 }
@@ -706,7 +712,7 @@ function renderEarnings(sel) {
   $('#earnings-list').innerHTML = list.length ? list.slice(0, 20).map((e) => `<li>
     <button class="item" data-earning="${e.id}" style="--c:${sel.color}">
       <span class="dot"></span>
-      <span class="main"><span class="title">${esc(dayLabel(e.at))}</span><span class="sub">${esc(timeFmt.format(e.at))}</span></span>
+      <span class="main"><span class="title">${esc(dayLabel(e.at))}${e.subjectId ? ` · ${esc(sel.subjects.find((x) => x.id === e.subjectId)?.name || '')}` : ''}</span><span class="sub">${esc(timeFmt.format(e.at))}</span></span>
       <span class="dur">+${esc(money(e.amount))}</span>
     </button></li>`).join('') : `<li><p class="empty">${t('noEarnings')}</p></li>`;
 }
@@ -985,6 +991,7 @@ $('#by-subject').addEventListener('click', async (e) => {
     if (!ok) return;
     sel.subjects = sel.subjects.filter((x) => x.id !== sb.id);
     state.sessions.forEach((s) => { if (s.subjectId === sb.id) s.subjectId = null; });
+    state.earnings.forEach((e) => { if (e.subjectId === sb.id) e.subjectId = null; });
     if (sel.lastSubjectId === sb.id) sel.lastSubjectId = null;
   } else if (res && res.trim()) {
     sb.name = res.trim().slice(0, 40);
@@ -994,34 +1001,52 @@ $('#by-subject').addEventListener('click', async (e) => {
 });
 
 /* ---------- Earnings actions ---------- */
-$('#add-earning').addEventListener('click', async () => {
+const edlg = $('#earning-dialog');
+let editingEarning = null;
+
+function openEarning(id) {
   const sel = activity(state.selectedId);
-  const val = await ask({ title: t('addEarningTitle'), message: settings.currency, input: '', inputMode: 'decimal',
-    placeholder: t('earningsPh'), ok: t('add') });
-  if (val === null) return;
-  const amount = parseAmount(val);
-  if (amount === null) return ask({ title: t('couldNotSave'), message: t('badAmount'), cancel: false });
-  state.earnings.push({ id: uid(), activityId: sel.id, amount, at: now() });
+  const e = id ? state.earnings.find((x) => x.id === id) : null;
+  editingEarning = e ? e.id : null;
+  $('#ed-title').textContent = e ? t('editEarning') : t('addEarningTitle');
+  $('#ed-subject').innerHTML = `<option value="">${t('noJob')}</option>` +
+    sel.subjects.map((sb) => `<option value="${sb.id}">${esc(sb.name)}</option>`).join('');
+  $('#ed-subject').value = e ? (e.subjectId || '') : (currentSubjectId(sel, runningFor(sel.id)) || '');
+  $('#ed-amount-label').textContent = `${t('amount')} (${settings.currency})`;
+  $('#ed-amount').value = e ? String(e.amount) : '';
+  $('#ed-delete').hidden = !e;
+  $('#ed-error').hidden = true;
+  edlg.showModal();
+  $('#ed-amount').focus();
+}
+
+$('#add-earning').addEventListener('click', () => openEarning(null));
+$('#earnings-list').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-earning]');
+  if (b) openEarning(b.dataset.earning);
+});
+$('#ed-cancel').addEventListener('click', () => edlg.close());
+
+$('#earning-form').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  const amount = parseAmount($('#ed-amount').value);
+  if (amount === null) { const p = $('#ed-error'); p.textContent = t('badAmount'); p.hidden = false; return; }
+  const subjectId = $('#ed-subject').value || null;
+  if (editingEarning) {
+    Object.assign(state.earnings.find((x) => x.id === editingEarning), { amount, subjectId });
+  } else {
+    state.earnings.push({ id: uid(), activityId: state.selectedId, subjectId, amount, at: now() });
+  }
   save();
+  edlg.close();
   render();
 });
 
-$('#earnings-list').addEventListener('click', async (e) => {
-  const b = e.target.closest('[data-earning]');
-  if (!b) return;
-  const entry = state.earnings.find((x) => x.id === b.dataset.earning);
-  if (!entry) return;
-  const res = await ask({ title: t('editEarning'), message: `${dayLabel(entry.at)} ${timeFmt.format(entry.at)} · ${settings.currency}`,
-    input: String(entry.amount), inputMode: 'decimal', ok: t('save'), extra: t('delete') });
-  if (res === 'extra') {
-    if (!await ask({ title: t('deleteEarningQ'), message: t('cannotUndo'), ok: t('delete'), danger: true })) return;
-    state.earnings = state.earnings.filter((x) => x.id !== entry.id);
-  } else if (res !== null && res !== false) {
-    const amount = parseAmount(res);
-    if (amount === null) return ask({ title: t('couldNotSave'), message: t('badAmount'), cancel: false });
-    entry.amount = amount;
-  } else return;
+$('#ed-delete').addEventListener('click', async () => {
+  if (!await ask({ title: t('deleteEarningQ'), message: t('cannotUndo'), ok: t('delete'), danger: true })) return;
+  state.earnings = state.earnings.filter((x) => x.id !== editingEarning);
   save();
+  edlg.close();
   render();
 });
 

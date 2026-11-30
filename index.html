@@ -199,6 +199,22 @@
     </form>
   </dialog>
 
+  <!-- Add / edit earnings for a job -->
+  <dialog id="earning-dialog">
+    <form id="earning-form">
+      <h2 id="ed-title"></h2>
+      <label><span data-i18n="job">Job</span> <select id="ed-subject"></select></label>
+      <label><span id="ed-amount-label"></span> <input id="ed-amount" inputmode="decimal" autocomplete="off" required></label>
+      <p id="ed-error" class="error" hidden></p>
+      <div class="row">
+        <button type="button" id="ed-delete" class="btn danger" data-i18n="delete">Delete</button>
+        <span class="spacer"></span>
+        <button type="button" id="ed-cancel" class="btn" data-i18n="cancel">Cancel</button>
+        <button type="submit" class="btn primary" data-i18n="save">Save</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Generic confirm / prompt / message (replaces browser pop-ups, which some browsers block) -->
   <dialog id="ask-dialog">
     <form id="ask-form">
