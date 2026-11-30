@@ -328,3 +328,6 @@ dialog .row { margin-top: 8px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+.earnings-head { margin-top: 22px; }
+.earnings-head h2 { margin: 0; }

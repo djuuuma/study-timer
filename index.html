@@ -57,6 +57,15 @@
 
       <div id="stats" class="stats"></div>
 
+      <div id="earnings-box" hidden>
+        <div class="row earnings-head">
+          <h2 data-i18n="earnings">Earnings</h2>
+          <span class="spacer"></span>
+          <button id="add-earning" class="btn pill" data-i18n="addEarning">+ Add</button>
+        </div>
+        <ul id="earnings-list" class="list"></ul>
+      </div>
+
       <h2 id="by-subject-title" data-i18n="timeBySubject" hidden>Time by subject</h2>
       <ul id="by-subject" class="list"></ul>
 
@@ -84,6 +93,7 @@
         <div class="row">
           <select id="new-activity-type" data-i18n-aria="type" aria-label="Type">
             <option value="timer" data-i18n="typeTimer">Stopwatch (track time spent)</option>
+            <option value="work" data-i18n="typeWork">Work stopwatch (time + earnings)</option>
             <option value="streak" data-i18n="typeStreak">Streak (time since last slip)</option>
           </select>
           <button class="btn primary" data-i18n="add">Add</button>
@@ -121,6 +131,14 @@
             <button data-value="auto" data-i18n="auto">Auto</button>
             <button data-value="24">24h</button>
             <button data-value="12">12h</button>
+          </div>
+        </div>
+        <div class="setting">
+          <span class="setting-label" data-i18n="currency">Currency</span>
+          <div class="seg" data-setting="currency">
+            <button data-value="$">$</button>
+            <button data-value="€">€</button>
+            <button data-value="KM">KM</button>
           </div>
         </div>
         <div class="setting">

@@ -13,7 +13,7 @@
  * Duration = (end ?? now) - start - paused time, so the timer stays correct across
  * reloads, closed tabs, locked phones and restarts.
  */
-const APP_VERSION = '11'; // bump on every release; must match VERSION in service-worker.js
+const APP_VERSION = '12'; // bump on every release; must match VERSION in service-worker.js
 const KEY = 'session-timer.v1';
 
 // Hourly "Still studying?" reminders (see worker/). Locally the app talks to `wrangler dev`.
@@ -43,6 +43,7 @@ const DEFAULT_SETTINGS = {
   lang: /^(bs|hr|sr)\b/i.test(navigator.language || '') ? 'bs' : 'en', // 'en' | 'bs'
   clock: 'auto',                                                     // 'auto' | '24' | '12'
   weekStart: 1,                                                      // 1 = Monday, 0 = Sunday
+  currency: '$',                                                     // '$' | '€' | 'KM' (earnings display)
   notify: false,                                                     // hourly push reminders
   deviceId: '',                                                      // random id for the push server
 };
@@ -55,6 +56,7 @@ function loadSettings() {
       lang: ['en', 'bs'].includes(s.lang) ? s.lang : DEFAULT_SETTINGS.lang,
       clock: ['auto', '24', '12'].includes(s.clock) ? s.clock : DEFAULT_SETTINGS.clock,
       weekStart: s.weekStart === 0 ? 0 : 1,
+      currency: ['$', '€', 'KM'].includes(s.currency) ? s.currency : DEFAULT_SETTINGS.currency,
       notify: s.notify === true,
       deviceId: typeof s.deviceId === 'string' ? s.deviceId : '',
     };
@@ -72,6 +74,10 @@ const I18N = {
     recentSessions: 'Recent sessions', recentStreaks: 'Recent streaks',
     history: 'History', addBtn: '+ Add', filter: 'Filter', allTimers: 'All timers', noSessions: 'No sessions yet.',
     manage: 'Manage', newTimerPh: 'New timer, e.g. Reading', type: 'Type',
+    typeWork: 'Work stopwatch (time + earnings)', earnings: 'Earnings', addEarning: '+ Add',
+    totalEarned: 'Total earned', perHour: 'Per hour', earningsPh: 'Amount earned', addEarningTitle: 'Add earnings',
+    editEarning: 'Edit earnings', badAmount: 'Enter an amount greater than 0.', noEarnings: 'No earnings added yet.',
+    currency: 'Currency', earningsToggle: 'Earnings', deleteEarningQ: 'Delete this entry?',
     typeTimer: 'Stopwatch (track time spent)', typeStreak: 'Streak (time since last slip)', add: 'Add',
     settings: 'Settings', appearance: 'Appearance', themeSystem: 'System', themeLight: 'Light', themeDark: 'Dark',
     language: 'Language', timeFormat: 'Time format', auto: 'Auto', weekStart: 'Week starts on',
@@ -130,6 +136,10 @@ const I18N = {
     recentSessions: 'Nedavne sesije', recentStreaks: 'Nedavni nizovi',
     history: 'Historija', addBtn: '+ Dodaj', filter: 'Filter', allTimers: 'Svi tajmeri', noSessions: 'Još nema sesija.',
     manage: 'Upravljanje', newTimerPh: 'Novi tajmer, npr. Čitanje', type: 'Vrsta',
+    typeWork: 'Radna štoperica (vrijeme + zarada)', earnings: 'Zarada', addEarning: '+ Dodaj',
+    totalEarned: 'Ukupno zarađeno', perHour: 'Po satu', earningsPh: 'Zarađeni iznos', addEarningTitle: 'Dodaj zaradu',
+    editEarning: 'Uredi zaradu', badAmount: 'Unesi iznos veći od 0.', noEarnings: 'Još nema unosa zarade.',
+    currency: 'Valuta', earningsToggle: 'Zarada', deleteEarningQ: 'Obrisati ovaj unos?',
     typeTimer: 'Štoperica (utrošeno vrijeme)', typeStreak: 'Niz (vrijeme bez posrtaja)', add: 'Dodaj',
     settings: 'Postavke', appearance: 'Izgled', themeSystem: 'Sistem', themeLight: 'Svijetlo', themeDark: 'Tamno',
     language: 'Jezik', timeFormat: 'Format vremena', auto: 'Auto', weekStart: 'Sedmica počinje',
@@ -271,6 +281,7 @@ function defaultState() {
       ...DEFAULT_STREAKS.map((a) => ({ id: uid(), ...a, type: 'streak' })),
     ],
     sessions: [],
+    earnings: [],
     selectedId: id,
   };
 }
@@ -280,7 +291,8 @@ function isValidState(s) {
     && s.activities.every((a) => a && a.id && typeof a.name === 'string')
     && s.sessions.every((x) => x && x.id && x.activityId && Number.isFinite(x.start)
       && (x.end === null || Number.isFinite(x.end))
-      && (x.pauses === undefined || Array.isArray(x.pauses)));
+      && (x.pauses === undefined || Array.isArray(x.pauses)))
+    && (s.earnings === undefined || Array.isArray(s.earnings));
 }
 
 function normalize(s) {
@@ -293,12 +305,15 @@ function normalize(s) {
     }
   }
   if (!s.activities.length) s.activities = defaultState().activities;
+  if (!Array.isArray(s.earnings)) s.earnings = [];
   const ids = new Set(s.activities.map((a) => a.id));
   s.sessions = s.sessions.filter((x) => ids.has(x.activityId));
   s.sessions.forEach((x) => { if (!Array.isArray(x.pauses)) x.pauses = []; });
+  s.earnings = s.earnings.filter((e) => e && e.id && ids.has(e.activityId) && Number.isFinite(e.amount) && e.amount > 0 && Number.isFinite(e.at));
   s.activities.forEach((a, i) => {
     if (!a.color) a.color = COLORS[i % COLORS.length];
     if (a.type !== 'streak') a.type = 'timer';
+    a.earnings = a.type === 'timer' && a.earnings === true; // work timer: tracks money earned
   });
   // Subjects (stopwatch timers only): activity.subjects = [{ id, name }], session.subjectId
   s.activities.forEach((a) => {
@@ -352,7 +367,7 @@ save(); // persist any migration
  *   await ask({ title, input: 'current value' })         -> string / null
  *   await ask({ title, message, cancel: false })         -> plain message
  */
-function ask({ title, message = '', ok = t('ok'), danger = false, input = null, cancel = true, extra = null }) {
+function ask({ title, message = '', ok = t('ok'), danger = false, input = null, cancel = true, extra = null, inputMode = 'text', placeholder = '' }) {
   const d = $('#ask-dialog');
   const inp = $('#ask-input');
   const okBtn = $('#ask-ok');
@@ -370,6 +385,8 @@ function ask({ title, message = '', ok = t('ok'), danger = false, input = null, 
   okBtn.className = `btn ${danger ? 'danger-fill' : 'primary'}`;
   cancelBtn.hidden = !cancel;
   inp.hidden = !wantsText;
+  inp.inputMode = inputMode;
+  inp.placeholder = placeholder;
   if (wantsText) inp.value = input;
 
   return new Promise((resolve) => {
@@ -403,6 +420,18 @@ const subjectOf = (s) => {
   const sb = activity(s.activityId).subjects.find((x) => x.id === s.subjectId);
   return sb ? sb.name : null;
 };
+
+/* ---------- Earnings (work timers) ---------- */
+const earningsFor = (activityId) => state.earnings.filter((e) => e.activityId === activityId);
+const totalEarned = (activityId) => earningsFor(activityId).reduce((sum, e) => sum + e.amount, 0);
+function money(x) {
+  const n = x.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return settings.currency === 'KM' ? `${n} KM` : `${settings.currency}${n}`;
+}
+function parseAmount(v) {
+  const n = parseFloat(String(v).trim().replace(',', '.'));
+  return Number.isFinite(n) && n > 0 && n < 1e9 ? Math.round(n * 100) / 100 : null;
+}
 
 function pausedMs(s) {
   const lo = s.start, hi = s.end ?? now();
@@ -540,6 +569,7 @@ function homeItem(a) {
       : `<span class="dur idle">${t('notStarted')}</span>`;
   } else {
     sub = `${t('stopwatch')} · ${t('total', `<span data-live-total="${a.id}">${human(timerStats(a.id).total)}</span>`)}`;
+    if (a.earnings) sub += ` · ${money(totalEarned(a.id))}`;
     const subj = run && subjectOf(run);
     if (subj) sub += ` · ${t('nowSubject', esc(subj))}`;
     if (paused) right = `<span class="dur paused" data-live-session="${run.id}">${clock(dur(run))}</span>`;
@@ -611,14 +641,20 @@ function renderTimerLive() {
     ]);
   } else {
     const st = timerStats(sel.id);
-    $('#stats').innerHTML = statTiles([
+    const rows = [
       [sel.subjects.length ? t('totalAll') : t('totalTime'), human(st.total)],
       [t('sessions'), st.count],
       [t('today'), human(st.today)],
       [t('thisWeek'), human(st.week)],
       [t('averageSession'), st.avg ? human(st.avg) : '–'],
       [t('longestSession'), st.longest ? human(st.longest) : '–'],
-    ]);
+    ];
+    if (sel.earnings) {
+      const earned = totalEarned(sel.id);
+      rows.splice(1, 0, [t('totalEarned'), money(earned)]);
+      rows.splice(2, 0, [t('perHour'), st.total >= 60000 && earned ? money(earned / (st.total / HOUR_MS)) : '–']);
+    }
+    $('#stats').innerHTML = statTiles(rows);
   }
 }
 
@@ -662,6 +698,19 @@ function renderSubjects(sel, run) {
     </button></li>`).join('');
 }
 
+function renderEarnings(sel) {
+  const on = sel.type === 'timer' && sel.earnings;
+  $('#earnings-box').hidden = !on;
+  if (!on) return;
+  const list = earningsFor(sel.id).sort((a, b) => b.at - a.at);
+  $('#earnings-list').innerHTML = list.length ? list.slice(0, 20).map((e) => `<li>
+    <button class="item" data-earning="${e.id}" style="--c:${sel.color}">
+      <span class="dot"></span>
+      <span class="main"><span class="title">${esc(dayLabel(e.at))}</span><span class="sub">${esc(timeFmt.format(e.at))}</span></span>
+      <span class="dur">+${esc(money(e.amount))}</span>
+    </button></li>`).join('') : `<li><p class="empty">${t('noEarnings')}</p></li>`;
+}
+
 function renderTimer() {
   const sel = activity(state.selectedId);
   const run = runningFor(sel.id);
@@ -670,6 +719,7 @@ function renderTimer() {
   $('#view-timer').style.setProperty('--c', sel.color);
   $('.clock-wrap').style.setProperty('--sweep-delay', `-${run ? (dur(run) % 60000) / 1000 : 0}s`);
   renderSubjects(sel, run);
+  renderEarnings(sel);
   renderControls(sel, run);
   renderTimerLive();
 
@@ -722,11 +772,12 @@ function renderActivities() {
       sub = `${t('streak')} · ${st.current ? t('currentX', human(st.current)) : t('notStartedLower')} · ${plural(st.slips, 'slip')}`;
     } else {
       const st = timerStats(a.id);
-      sub = `${t('stopwatch')} · ${human(st.total)} · ${plural(st.count, 'session')}`;
+      sub = `${t('stopwatch')} · ${human(st.total)} · ${plural(st.count, 'session')}${a.earnings ? ` · ${money(totalEarned(a.id))}` : ''}`;
     }
     return `<li><div class="item" style="--c:${a.color}">
       <span class="dot"></span>
       <span class="main"><span class="title">${esc(a.name)}</span><span class="sub">${sub}</span></span>
+      ${a.type === 'timer' ? `<button class="btn small${a.earnings ? ' primary' : ''}" data-earnings-toggle="${a.id}" aria-pressed="${!!a.earnings}">${t('earningsToggle')}</button>` : ''}
       <button class="btn small" data-rename="${a.id}">${t('rename')}</button>
       <button class="btn small danger" data-delete="${a.id}">${t('delete')}</button>
     </div></li>`;
@@ -942,6 +993,38 @@ $('#by-subject').addEventListener('click', async (e) => {
   render();
 });
 
+/* ---------- Earnings actions ---------- */
+$('#add-earning').addEventListener('click', async () => {
+  const sel = activity(state.selectedId);
+  const val = await ask({ title: t('addEarningTitle'), message: settings.currency, input: '', inputMode: 'decimal',
+    placeholder: t('earningsPh'), ok: t('add') });
+  if (val === null) return;
+  const amount = parseAmount(val);
+  if (amount === null) return ask({ title: t('couldNotSave'), message: t('badAmount'), cancel: false });
+  state.earnings.push({ id: uid(), activityId: sel.id, amount, at: now() });
+  save();
+  render();
+});
+
+$('#earnings-list').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-earning]');
+  if (!b) return;
+  const entry = state.earnings.find((x) => x.id === b.dataset.earning);
+  if (!entry) return;
+  const res = await ask({ title: t('editEarning'), message: `${dayLabel(entry.at)} ${timeFmt.format(entry.at)} · ${settings.currency}`,
+    input: String(entry.amount), inputMode: 'decimal', ok: t('save'), extra: t('delete') });
+  if (res === 'extra') {
+    if (!await ask({ title: t('deleteEarningQ'), message: t('cannotUndo'), ok: t('delete'), danger: true })) return;
+    state.earnings = state.earnings.filter((x) => x.id !== entry.id);
+  } else if (res !== null && res !== false) {
+    const amount = parseAmount(res);
+    if (amount === null) return ask({ title: t('couldNotSave'), message: t('badAmount'), cancel: false });
+    entry.amount = amount;
+  } else return;
+  save();
+  render();
+});
+
 /* ---------- Session dialog (edit / add) ---------- */
 function fillSubjectSelect(activityId, value) {
   const a = activity(activityId);
@@ -1031,7 +1114,8 @@ $('#add-activity').addEventListener('submit', (e) => {
   const name = input.value.trim();
   if (!name) return;
   const color = COLORS[state.activities.length % COLORS.length];
-  const a = { id: uid(), name, color, type: $('#new-activity-type').value === 'streak' ? 'streak' : 'timer', subjects: [] };
+  const kind = $('#new-activity-type').value;
+  const a = { id: uid(), name, color, type: kind === 'streak' ? 'streak' : 'timer', earnings: kind === 'work', subjects: [] };
   state.activities.push(a);
   input.value = '';
   save();
@@ -1039,6 +1123,14 @@ $('#add-activity').addEventListener('submit', (e) => {
 });
 
 $('#activity-list').addEventListener('click', async (e) => {
+  const tog = e.target.closest('[data-earnings-toggle]');
+  if (tog) {
+    const a = activity(tog.dataset.earningsToggle);
+    a.earnings = !a.earnings;
+    save();
+    render();
+    return;
+  }
   const ren = e.target.closest('[data-rename]');
   const del = e.target.closest('[data-delete]');
   if (ren) {
@@ -1060,6 +1152,7 @@ $('#activity-list').addEventListener('click', async (e) => {
     if (!ok) return;
     state.activities = state.activities.filter((x) => x.id !== a.id);
     state.sessions = state.sessions.filter((x) => x.activityId !== a.id);
+    state.earnings = state.earnings.filter((x) => x.activityId !== a.id);
     normalize(state);
     save();
     render();
