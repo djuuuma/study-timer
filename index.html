@@ -76,20 +76,29 @@
         <button data-mode="month" data-i18n="month">Month</button>
         <button data-mode="year" data-i18n="year">Year</button>
       </div>
-      <div class="row period">
-        <button id="shift-prev" class="btn back-btn" data-i18n-aria="prev" aria-label="Previous">
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
-        </button>
-        <strong id="shift-period" aria-live="polite"></strong>
-        <button id="shift-next" class="btn back-btn" data-i18n-aria="next" aria-label="Next">
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
-        </button>
+      <div class="card">
+        <div class="row period">
+          <button id="shift-prev" class="btn back-btn" data-i18n-aria="prev" aria-label="Previous">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+          </button>
+          <strong id="shift-period" aria-live="polite"></strong>
+          <button id="shift-next" class="btn back-btn" data-i18n-aria="next" aria-label="Next">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+          </button>
+        </div>
+        <div id="shift-hero" class="hero">
+          <div id="shift-total" class="total"></div>
+          <div id="shift-note" class="note"></div>
+        </div>
+        <div id="shift-chart"></div>
+        <ul id="shift-legend" class="legend"></ul>
       </div>
-      <div id="shift-stats" class="stats shift-stats"></div>
-      <h2 id="shift-jobs-title" data-i18n="byJob">By job</h2>
-      <ul id="shift-jobs" class="list"></ul>
+      <div id="shift-calendar" class="card">
+        <div id="shift-days" class="days"></div>
+        <p class="hint" data-i18n="calendarHint"></p>
+      </div>
       <h2 id="shift-list-title"></h2>
-      <ul id="shift-list" class="list"></ul>
+      <ul id="shift-list" class="list shift-list"></ul>
     </section>
 
     <!-- HISTORY -->
