@@ -1,307 +1,314 @@
 <!doctype html>
-<html lang="en">
+<html lang="bs">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0b0d12">
+  <meta name="theme-color" content="#0b0f0e">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="Timer">
+  <meta name="apple-mobile-web-app-title" content="Lova">
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
   <link rel="icon" href="icons/icon-192.png">
   <script>
     // Apply the saved light/dark choice before the page paints (no flash).
     try {
-      var st = JSON.parse(localStorage.getItem('session-timer.settings') || '{}');
+      var st = JSON.parse(localStorage.getItem('lova.settings') || localStorage.getItem('session-timer.settings') || '{}');
       if (st.theme === 'light' || st.theme === 'dark') document.documentElement.dataset.theme = st.theme;
     } catch (e) {}
   </script>
   <link rel="stylesheet" href="style.css">
-  <title>Session Timer</title>
+  <title>Lova</title>
 </head>
 <body>
   <main>
-    <!-- HOME: list of all timers -->
+    <!-- WALLET -->
     <section id="view-home" class="view">
-      <header class="row">
-        <h1 data-i18n="timers">Timers</h1>
-        <span class="spacer"></span>
-        <button id="home-new" class="btn pill" data-i18n="newBtn">+ New</button>
-      </header>
-      <p id="home-date" class="date-line"></p>
-      <ul id="home-list" class="list home-list"></ul>
+      <h1>Lova</h1>
+      <div id="notice"></div>
+      <div class="balance-card">
+        <div class="label" data-i18n="balance"></div>
+        <div id="balance" class="big"></div>
+        <div class="flows">
+          <span id="flow-month" class="month"></span>
+          <span class="flow"><span class="round" data-icon-ui="into"></span><span><small data-i18n="cameIn"></small><strong id="flow-in"></strong></span></span>
+          <span class="flow"><span class="round" data-icon-ui="out"></span><span><small data-i18n="wentOut"></small><strong id="flow-out"></strong></span></span>
+        </div>
+      </div>
+      <button id="open-piggy" class="piggy-card">
+        <span class="tile" data-icon-ui="piggy" style="--c:#c2367a"></span>
+        <span class="main"><span class="title" data-i18n="piggy"></span><span id="piggy-total" class="sub"></span></span>
+        <strong id="piggy-amount"></strong>
+        <span class="chev" data-icon-ui="next"></span>
+      </button>
+      <div id="quick" class="quick"></div>
+      <div id="home-list"></div>
+      <button id="show-all" class="btn wide" data-i18n="allEntries"></button>
     </section>
 
-    <!-- DETAIL: one timer -->
-    <section id="view-timer" class="view" hidden>
-      <header class="row detail-head">
-        <button id="back" class="btn back-btn" data-i18n-aria="back" aria-label="Back">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
-        </button>
-        <h1 id="detail-title"></h1>
+    <!-- ALL ENTRIES -->
+    <section id="view-all" class="view" hidden>
+      <header class="row">
+        <button class="btn round-btn" data-back data-i18n-aria="back" data-icon-ui="prev"></button>
+        <h1 data-i18n="allEntries"></h1>
       </header>
-
-      <div id="subject-row" class="subject-row-wrap" hidden>
-        <div class="label-small" data-i18n="subject">Subject</div>
-        <div id="subject-chips" class="chips"></div>
-      </div>
-
-      <div class="clock-wrap">
-        <div id="clock" class="clock">0:00:00</div>
-        <div id="clock-sub" class="clock-sub"></div>
-      </div>
-
-      <div id="controls" class="controls"></div>
-
-      <div id="stats" class="stats"></div>
-
-      <h2 id="by-subject-title" data-i18n="timeBySubject" hidden>Time by subject</h2>
-      <ul id="by-subject" class="list"></ul>
-
-      <h2 id="recent-title">Recent sessions</h2>
-      <ul id="recent" class="list"></ul>
+      <input id="all-search" type="search" data-i18n-placeholder="search" data-i18n-aria="search" autocomplete="off">
+      <div id="all-filter" class="chips"></div>
+      <div id="all-list"></div>
+      <button id="all-more" class="btn wide" data-i18n="showMore" hidden></button>
     </section>
 
-    <!-- SHIFTS -->
-    <section id="view-shifts" class="view" hidden>
+    <!-- PIGGY BANK -->
+    <section id="view-piggy" class="view" hidden>
       <header class="row">
-        <h1 data-i18n="shifts">Shifts</h1>
-        <span class="spacer"></span>
-        <button id="new-shift" class="btn pill" data-i18n="addBtn">+ Add</button>
+        <button class="btn round-btn" data-back="home" data-i18n-aria="back" data-icon-ui="prev"></button>
+        <h1 data-i18n="piggy"></h1>
       </header>
-      <div id="shift-buttons" class="shift-buttons"></div>
-      <div id="shift-mode" class="seg shift-mode" role="group" data-i18n-aria="view" aria-label="View">
-        <button data-mode="month" data-i18n="month">Month</button>
-        <button data-mode="year" data-i18n="year">Year</button>
+      <div class="balance-card piggy">
+        <span class="mark" data-icon-ui="piggy"></span>
+        <div class="label" data-i18n="balance"></div>
+        <div id="piggy-balance" class="big"></div>
+        <div class="flows actions">
+          <button id="piggy-put" data-i18n="putIn"></button>
+          <button id="piggy-take" data-i18n="takeOut"></button>
+        </div>
+      </div>
+      <div id="piggy-list"></div>
+    </section>
+
+    <!-- CALENDAR -->
+    <section id="view-calendar" class="view" hidden>
+      <h1 data-i18n="calendar"></h1>
+      <div class="card">
+        <div class="row period">
+          <button class="btn round-btn" data-step="-1" data-i18n-aria="prev" data-icon-ui="prev"></button>
+          <strong aria-live="polite"></strong>
+          <button class="btn round-btn" data-step="1" data-i18n-aria="next" data-icon-ui="next"></button>
+        </div>
+        <div class="slides">
+          <div class="hero small"><div id="cal-total" class="total"></div><div id="cal-note" class="note"></div></div>
+          <div id="cal-days" class="days"></div>
+          <ul id="cal-legend" class="legend"></ul>
+        </div>
+      </div>
+      <div id="cal-list" class="slides"></div>
+    </section>
+
+    <!-- ANALYSIS -->
+    <section id="view-stats" class="view" hidden>
+      <h1 data-i18n="stats"></h1>
+      <div id="stats-mode" class="seg full" role="group" data-i18n-aria="view">
+        <button data-mode="month" data-i18n="month"></button>
+        <button data-mode="year" data-i18n="year"></button>
       </div>
       <div class="card">
         <div class="row period">
-          <button id="shift-prev" class="btn back-btn" data-i18n-aria="prev" aria-label="Previous">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
-          </button>
-          <strong id="shift-period" aria-live="polite"></strong>
-          <button id="shift-next" class="btn back-btn" data-i18n-aria="next" aria-label="Next">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
-          </button>
+          <button class="btn round-btn" data-step="-1" data-i18n-aria="prev" data-icon-ui="prev"></button>
+          <strong aria-live="polite"></strong>
+          <button class="btn round-btn" data-step="1" data-i18n-aria="next" data-icon-ui="next"></button>
         </div>
-        <div id="shift-hero" class="hero">
-          <div id="shift-total" class="total"></div>
-          <div id="shift-note" class="note"></div>
-        </div>
-        <div id="shift-chart"></div>
-        <ul id="shift-legend" class="legend"></ul>
+        <div class="hero slides"><div id="stats-total" class="total"></div><div id="stats-note" class="note"></div></div>
+        <div id="stats-chart"></div>
+        <ul class="legend slides">
+          <li style="--c:var(--in)"><span class="swatch"></span><span data-i18n="cameIn"></span> <strong id="stats-in"></strong></li>
+          <li style="--c:var(--out)"><span class="swatch"></span><span data-i18n="wentOut"></span> <strong id="stats-out"></strong></li>
+        </ul>
       </div>
-      <div id="shift-calendar" class="card">
-        <div id="shift-days" class="days"></div>
-        <p class="hint" data-i18n="calendarHint"></p>
-      </div>
-      <h2 id="shift-list-title"></h2>
-      <ul id="shift-list" class="list shift-list"></ul>
-    </section>
-
-    <!-- HISTORY -->
-    <section id="view-history" class="view" hidden>
-      <header class="row">
-        <h1 data-i18n="history">History</h1>
+      <ul id="stats-month" class="list slides"></ul>
+      <div class="row split-head">
+        <h2 id="split-title"></h2>
         <span class="spacer"></span>
-        <button id="add-session" class="btn pill" data-i18n="addBtn">+ Add</button>
-      </header>
-      <select id="history-filter" data-i18n-aria="filter" aria-label="Filter"></select>
-      <div id="history"></div>
+        <div id="stats-split" class="seg" role="group" data-i18n-aria="view">
+          <button data-split="out" data-i18n="wentOut"></button>
+          <button data-split="in" data-i18n="cameIn"></button>
+        </div>
+      </div>
+      <ul id="split-list" class="list slides"></ul>
     </section>
 
-    <!-- MANAGE -->
-    <section id="view-activities" class="view" hidden>
-      <h1 data-i18n="manage">Manage</h1>
-      <ul id="activity-list" class="list"></ul>
-      <form id="add-activity">
-        <input id="new-activity" data-i18n-placeholder="newTimerPh" placeholder="New timer, e.g. Reading" maxlength="40" required>
-        <div class="row">
-          <select id="new-activity-type" data-i18n-aria="type" aria-label="Type">
-            <option value="timer" data-i18n="typeTimer">Stopwatch (track time spent)</option>
-            <option value="streak" data-i18n="typeStreak">Streak (time since last slip)</option>
-          </select>
-          <button class="btn primary" data-i18n="add">Add</button>
-        </div>
-      </form>
+    <!-- SETTINGS -->
+    <section id="view-settings" class="view" hidden>
+      <h1 data-i18n="settings"></h1>
 
-      <h2 data-i18n="jobs">Jobs</h2>
+      <h2 data-i18n="balance"></h2>
+      <div class="list settings">
+        <div class="setting"><span data-i18n="wallet"></span><strong id="set-wallet"></strong></div>
+        <div class="setting"><span data-i18n="piggy"></span><strong id="set-piggy"></strong></div>
+        <button id="fix-balance" class="item add-row"><span data-icon-ui="edit"></span><span class="main" data-i18n="fixBalance"></span></button>
+      </div>
+
+      <h2 data-i18n="jobs"></h2>
       <ul id="job-list" class="list"></ul>
-      <button id="add-job" class="btn add-job" data-i18n="addJobBtn">+ Add job</button>
+      <h2 data-i18n="catsOut"></h2>
+      <ul id="cats-out" class="list"></ul>
+      <h2 data-i18n="catsIn"></h2>
+      <ul id="cats-in" class="list"></ul>
 
-      <h2 data-i18n="settings">Settings</h2>
+      <h2 data-i18n="look"></h2>
       <div class="list settings">
         <div class="setting">
-          <span class="setting-label" data-i18n="reminders">Hourly reminder</span>
-          <div class="seg" data-setting="notify">
-            <button data-value="on" data-i18n="on">On</button>
-            <button data-value="off" data-i18n="off">Off</button>
-          </div>
-          <p id="notify-hint" class="hint setting-hint"></p>
-        </div>
-        <div class="setting">
-          <span class="setting-label" data-i18n="appearance">Appearance</span>
+          <span data-i18n="appearance"></span>
           <div class="seg" data-setting="theme">
-            <button data-value="system" data-i18n="themeSystem">System</button>
-            <button data-value="light" data-i18n="themeLight">Light</button>
-            <button data-value="dark" data-i18n="themeDark">Dark</button>
+            <button data-value="system" data-i18n="themeSystem"></button>
+            <button data-value="light" data-i18n="themeLight"></button>
+            <button data-value="dark" data-i18n="themeDark"></button>
           </div>
         </div>
         <div class="setting">
-          <span class="setting-label" data-i18n="language">Language</span>
+          <span data-i18n="language"></span>
           <div class="seg" data-setting="lang">
-            <button data-value="en">English</button>
             <button data-value="bs">Bosanski</button>
+            <button data-value="en">English</button>
           </div>
         </div>
         <div class="setting">
-          <span class="setting-label" data-i18n="timeFormat">Time format</span>
-          <div class="seg" data-setting="clock">
-            <button data-value="auto" data-i18n="auto">Auto</button>
-            <button data-value="24">24h</button>
-            <button data-value="12">12h</button>
-          </div>
-        </div>
-        <div class="setting">
-          <span class="setting-label" data-i18n="currency">Currency</span>
+          <span data-i18n="currency"></span>
           <div class="seg" data-setting="currency">
-            <button data-value="$">$</button>
-            <button data-value="€">€</button>
             <button data-value="KM">KM</button>
+            <button data-value="€">€</button>
+            <button data-value="$">$</button>
           </div>
         </div>
         <div class="setting">
-          <span class="setting-label" data-i18n="weekStart">Week starts on</span>
+          <span data-i18n="weekStart"></span>
           <div class="seg" data-setting="weekStart">
-            <button data-value="1" data-i18n="monday">Monday</button>
-            <button data-value="0" data-i18n="sunday">Sunday</button>
+            <button data-value="1" data-i18n="monday"></button>
+            <button data-value="0" data-i18n="sunday"></button>
           </div>
         </div>
       </div>
 
-      <h2 data-i18n="backup">Backup</h2>
+      <h2 data-i18n="backup"></h2>
       <div class="row wrap">
-        <button id="export-json" class="btn" data-i18n="exportJson">Export JSON</button>
-        <button id="export-csv" class="btn" data-i18n="exportCsv">Export CSV</button>
-        <button id="export-shifts" class="btn" data-i18n="exportShifts">Export shifts CSV</button>
-        <label class="btn"><span data-i18n="importJson">Import JSON</span><input id="import-json" type="file" accept="application/json,.json" hidden></label>
+        <button id="export-json" class="btn" data-i18n="exportJson"></button>
+        <button id="export-csv" class="btn" data-i18n="exportCsv"></button>
+        <label class="btn"><span data-i18n="importJson"></span><input id="import-json" type="file" accept="application/json,.json" class="sr-only"></label>
       </div>
-      <p class="hint" data-i18n="backupHint">Your data is stored only on this device. Export a JSON backup now and then — Import restores it.</p>
-      <p id="app-version" class="hint version"></p>
+      <p class="hint" data-i18n="backupHint"></p>
+      <p id="app-version" class="hint"></p>
+      <footer class="credit">made by <a href="https://www.anesdjumisic.online/" target="_blank" rel="noopener">Anes Djumisic</a></footer>
     </section>
-
-    <footer class="credit">
-      made by <a href="https://www.anesdjumisic.online/" target="_blank" rel="noopener">Anes Djumisic</a>
-    </footer>
   </main>
 
   <nav class="tabs">
-    <button data-view="home" class="active">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.5 2M9.5 2.5h5M12 2.5V6"/></svg>
-      <span data-i18n="timers">Timers</span>
-    </button>
-    <button data-view="shifts">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 2.8V7M16 2.8V7M9 15l2.2 2.2L15.3 13"/></svg>
-      <span data-i18n="shifts">Shifts</span>
-    </button>
-    <button data-view="history">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.5"/><path d="M3.5 3.5v5h5"/><path d="M12 7.5V12l3 2"/></svg>
-      <span data-i18n="history">History</span>
-    </button>
-    <button data-view="activities">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg>
-      <span data-i18n="manage">Manage</span>
-    </button>
+    <button data-view="home"><span data-icon-ui="wallet"></span><span data-i18n="wallet"></span></button>
+    <button data-view="calendar"><span data-icon-ui="calendar"></span><span data-i18n="calendar"></span></button>
+    <button id="add" data-i18n-aria="newEntry"><span data-icon-ui="plus"></span></button>
+    <button data-view="stats"><span data-icon-ui="chart"></span><span data-i18n="stats"></span></button>
+    <button data-view="settings"><span data-icon-ui="settings"></span><span data-i18n="settings"></span></button>
   </nav>
 
   <div id="fx" aria-hidden="true"></div> <!-- short-lived animation effects -->
   <div id="toast" class="toast" role="status" hidden>
     <span id="toast-text"></span>
-    <button id="toast-undo" data-i18n="undo">Undo</button>
+    <button id="toast-undo" data-i18n="undo"></button>
   </div>
 
-  <!-- Edit / add shift -->
-  <dialog id="shift-dialog">
-    <form id="shift-form">
-      <h2 id="sh-title"></h2>
-      <label><span data-i18n="job">Job</span> <select id="sh-job"></select></label>
-      <label><span id="sh-date-label" data-i18n="date"></span> <input id="sh-date" type="date" autocomplete="off" required></label>
-      <label><span id="sh-hours-label" data-i18n="hours"></span> <input id="sh-hours" inputmode="decimal" autocomplete="off" required></label>
-      <label><span id="sh-amount-label" data-i18n="amount"></span> <input id="sh-amount" inputmode="decimal" autocomplete="off" required></label>
-      <p id="sh-error" class="error" hidden></p>
+  <!-- Add / edit an entry -->
+  <dialog id="tx-dialog" data-i18n-aria="newEntry">
+    <form id="tx-form" novalidate>
+      <div class="row tx-head">
+        <button type="button" class="btn round-btn" data-close data-i18n-aria="close" data-icon-ui="close"></button>
+        <div id="tx-dir" class="seg full" role="group" data-i18n-aria="view">
+          <button type="button" data-dir="out" data-i18n="expense"></button>
+          <button type="button" data-dir="in" data-i18n="income"></button>
+        </div>
+        <button type="button" id="tx-delete" class="btn round-btn danger" data-i18n-aria="delete" data-icon-ui="trash"></button>
+      </div>
+      <div class="amount"><output id="tx-amount" aria-live="polite"></output><span id="tx-currency"></span></div>
+      <div id="tx-cats" class="cats"></div>
+      <div id="tx-hours" class="stepper">
+        <button type="button" class="btn round-btn" data-hours="-0.5" data-i18n-aria="less" data-icon-ui="minus"></button>
+        <strong id="hours-value" aria-live="polite"></strong>
+        <button type="button" class="btn round-btn" data-hours="0.5" data-i18n-aria="more" data-icon-ui="plus"></button>
+      </div>
+      <div class="tx-extra">
+        <input id="tx-date" type="date" data-i18n-aria="date" required>
+        <input id="tx-note" maxlength="60" autocomplete="off" data-i18n-placeholder="note" data-i18n-aria="note">
+      </div>
+      <p id="tx-hint" class="hint" data-i18n="beforeStart" hidden></p>
+      <div id="keypad" class="keypad">
+        <button type="button" data-key="1">1</button><button type="button" data-key="2">2</button><button type="button" data-key="3">3</button>
+        <button type="button" data-key="4">4</button><button type="button" data-key="5">5</button><button type="button" data-key="6">6</button>
+        <button type="button" data-key="7">7</button><button type="button" data-key="8">8</button><button type="button" data-key="9">9</button>
+        <button type="button" data-key="point" data-i18n-aria="comma">,</button><button type="button" data-key="0">0</button>
+        <button type="button" data-key="erase" data-i18n-aria="erase" data-icon-ui="erase"></button>
+      </div>
+      <p id="tx-error" class="error" role="alert" hidden></p>
+      <button class="big-btn" data-i18n="save"></button>
+    </form>
+  </dialog>
+
+  <!-- How much do you have now? -->
+  <dialog id="opening-dialog">
+    <form id="opening-form" novalidate>
+      <h2 id="op-title"></h2>
+      <p id="op-msg" class="ask-message"></p>
+      <label><span data-i18n="openWallet"></span> <input id="op-wallet" inputmode="decimal" autocomplete="off" placeholder="0"></label>
+      <label><span data-i18n="openPiggy"></span> <input id="op-piggy" inputmode="decimal" autocomplete="off" placeholder="0"></label>
+      <p id="op-error" class="error" role="alert" hidden></p>
       <div class="row">
-        <button type="button" id="sh-delete" class="btn danger" data-i18n="delete">Delete</button>
         <span class="spacer"></span>
-        <button type="button" id="sh-cancel" class="btn" data-i18n="cancel">Cancel</button>
-        <button type="submit" class="btn primary" data-i18n="save">Save</button>
+        <button type="button" class="btn" data-close data-i18n="later"></button>
+        <button class="btn primary" data-i18n="save"></button>
       </div>
     </form>
   </dialog>
 
-  <!-- Edit / add job -->
+  <!-- Add / edit a job -->
   <dialog id="job-dialog">
-    <form id="job-form">
+    <form id="job-form" novalidate>
       <h2 id="jd-title"></h2>
-      <label><span id="jd-name-label" data-i18n="name"></span> <input id="jd-name" maxlength="40" autocomplete="off" required></label>
-      <label><span id="jd-hours-label" data-i18n="hoursPerShift"></span> <input id="jd-hours" inputmode="decimal" autocomplete="off" required></label>
-      <label><span id="jd-amount-label" data-i18n="amountPerShift"></span> <input id="jd-amount" inputmode="decimal" autocomplete="off" required></label>
+      <label><span data-i18n="name"></span> <input id="jd-name" maxlength="30" autocomplete="off"></label>
+      <label><span id="jd-amount-label"></span> <input id="jd-amount" inputmode="decimal" autocomplete="off"></label>
+      <label><span data-i18n="hoursPerShift"></span> <input id="jd-hours" inputmode="decimal" autocomplete="off" placeholder="0"></label>
       <p id="jd-hint" class="hint" data-i18n="jobHint"></p>
-      <p id="jd-error" class="error" hidden></p>
+      <p id="jd-error" class="error" role="alert" hidden></p>
       <div class="row">
-        <button type="button" id="jd-delete" class="btn danger" data-i18n="delete">Delete</button>
+        <button type="button" id="jd-delete" class="btn danger" data-i18n="delete"></button>
         <span class="spacer"></span>
-        <button type="button" id="jd-cancel" class="btn" data-i18n="cancel">Cancel</button>
-        <button type="submit" class="btn primary" data-i18n="save">Save</button>
+        <button type="button" class="btn" data-close data-i18n="cancel"></button>
+        <button class="btn primary" data-i18n="save"></button>
       </div>
     </form>
   </dialog>
 
-  <!-- Edit / add session -->
-  <dialog id="session-dialog">
-    <form id="session-form">
-      <h2 id="sd-title">Edit session</h2>
-      <label><span data-i18n="timer">Timer</span> <select id="sd-activity"></select></label>
-      <label id="sd-subject-label"><span data-i18n="subject">Subject</span> <select id="sd-subject"></select></label>
-      <label><span data-i18n="startLabel">Start</span> <input type="datetime-local" id="sd-start" step="1" required></label>
-      <label><span data-i18n="endLabel">End</span> <input type="datetime-local" id="sd-end" step="1"></label>
-      <p class="hint" data-i18n="endHint">Leave End empty if the session is still running.</p>
-      <p id="sd-error" class="error" hidden></p>
+  <!-- Add / edit a category -->
+  <dialog id="cat-dialog">
+    <form id="cat-form" novalidate>
+      <h2 id="cd-title"></h2>
+      <label><span data-i18n="name"></span> <input id="cd-name" maxlength="20" autocomplete="off"></label>
+      <div class="field" data-i18n="iconLabel"></div>
+      <div id="cd-icons" class="icon-grid"></div>
+      <div class="field" data-i18n="colorLabel"></div>
+      <div id="cd-colors" class="color-row"></div>
+      <p id="cd-error" class="error" role="alert" hidden></p>
       <div class="row">
-        <button type="button" id="sd-delete" class="btn danger" data-i18n="delete">Delete</button>
+        <button type="button" id="cd-delete" class="btn danger" data-i18n="delete"></button>
         <span class="spacer"></span>
-        <button type="button" id="sd-cancel" class="btn" data-i18n="cancel">Cancel</button>
-        <button type="submit" class="btn primary" data-i18n="save">Save</button>
+        <button type="button" class="btn" data-close data-i18n="cancel"></button>
+        <button class="btn primary" data-i18n="save"></button>
       </div>
     </form>
   </dialog>
 
-  <!-- Generic confirm / prompt / message (replaces browser pop-ups, which some browsers block) -->
+  <!-- Generic question / message -->
   <dialog id="ask-dialog">
     <form id="ask-form">
       <h2 id="ask-title"></h2>
       <p id="ask-message" class="ask-message"></p>
-      <input id="ask-input" maxlength="40" hidden>
       <div class="row">
-        <button type="button" id="ask-extra" class="btn danger" hidden></button>
         <span class="spacer"></span>
-        <button type="button" id="ask-cancel" class="btn" data-i18n="cancel">Cancel</button>
-        <button type="submit" id="ask-ok" class="btn primary">OK</button>
+        <button type="button" id="ask-cancel" class="btn" data-i18n="cancel"></button>
+        <button id="ask-ok" class="btn primary"></button>
       </div>
     </form>
   </dialog>
 
-  <!-- "When did you stop?" (after a check-in) -->
-  <dialog id="choice-dialog">
-    <h2 id="choice-title"></h2>
-    <div id="choice-list" class="choice-list"></div>
-    <div class="row">
-      <span class="spacer"></span>
-      <button type="button" id="choice-cancel" class="btn" data-i18n="cancel">Cancel</button>
-    </div>
-  </dialog>
-
+  <script src="icons.js"></script>
+  <script src="i18n.js"></script>
+  <script src="migrate.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

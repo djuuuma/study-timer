@@ -1,12 +1,25 @@
-# Session Timer
+# Lova
 
-A stopwatch for tracking total time and sessions per activity (e.g. Learning).
+A small wallet app: how much money I have, what came in and where it went.
 It's a plain HTML/CSS/JS web app that you can install on your iPhone home screen.
 
-## Shifts
-The **Shifts** tab logs whole shifts: one tap on a job adds today's shift with its usual hours and pay.
-See totals per month and per year. Edit the jobs (hours and pay per shift) under **Manage → Jobs**.
-Shifts are separate from the timers.
+- **Wallet**: the balance, one-tap buttons for jobs (a tap adds today's shift), and the latest entries.
+- **Piggy bank (Kasica)**: a second account. Putting money in is an expense category, so it leaves
+  the wallet and lands in the piggy bank. It can be taken out again.
+- **Calendar**: shifts in the color of their job, a dot for days with expenses.
+- **Analysis**: in and out per month and per year, and expenses or income by category.
+- **Settings**: jobs, categories, the balance, appearance, language, backups.
+
+## Files
+| File | What it does |
+| --- | --- |
+| `index.html`, `style.css` | The page and its look |
+| `app.js` | The app |
+| `i18n.js` | All texts (Bosnian and English) |
+| `icons.js` | The icons (from Lucide) |
+| `migrate.js` | Reads jobs and shifts from the timer app this used to be |
+| `service-worker.js` | Offline support and updates |
+| `worker/` | The old reminder server of the timer app. No longer used by the app |
 
 ## Run it on your PC
 ```powershell
@@ -14,25 +27,15 @@ python -m http.server 8765
 ```
 Then open http://localhost:8765.
 
-## Put it on your iPhone (free, with GitHub Pages)
-1. Create a new **public** repository on github.com, for example `session-timer`.
-2. Upload these files, keeping the folder structure:
-   `index.html`, `style.css`, `app.js`, `manifest.json`, `service-worker.js`, `icons/`.
-   (On the repo page: **Add file → Upload files**, then drag them in.)
-3. In the repo, go to **Settings → Pages**. Under "Build and deployment", choose
-   **Deploy from a branch**, branch `main`, folder `/ (root)`, then **Save**.
-4. After about a minute the site is at `https://<your-username>.github.io/session-timer/`.
-5. On the iPhone, open that URL in **Safari**, then tap **Share → Add to Home Screen**.
-6. Always open the app from the home-screen icon. It keeps its own data, separate from the Safari tab.
-
 ## Updating the app
-Upload the changed files to the repo again. The installed app picks them up the
-next time you open it while online.
-If you change the list of files, also bump `CACHE` in `service-worker.js`.
+GitHub Pages publishes the `main` branch. On every release, bump `APP_VERSION` in `app.js` and
+`VERSION` in `service-worker.js` (they must match). The installed app updates itself the next time
+it is opened online.
 
 ## Your data
-- Your data is saved in the browser's local storage on that device only. No server or account is involved.
-- **Back it up now and then:** Activities → **Export JSON** (on the iPhone, choose "Save to Files").
-  **Import JSON** restores a backup.
+- Everything is saved in the browser's local storage on that device only. There is no account and no server.
+- **Back it up now and then:** Settings → **Export JSON** (on the iPhone, choose "Save to Files").
+  **Import JSON** restores it. A backup from the old timer app also works: it adds the shifts you don't have yet.
 - Export CSV opens in Excel or Google Sheets.
 - Deleting the home-screen app deletes its data.
+- The data of the old timer app stays on the phone untouched, under its own key (`session-timer.v1`).
