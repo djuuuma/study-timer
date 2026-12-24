@@ -329,5 +329,34 @@ dialog .row { margin-top: 8px; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 
-.earnings-head { margin-top: 22px; }
-.earnings-head h2 { margin: 0; }
+
+/* ============ Shifts ============ */
+.shift-buttons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+.shift-buttons .hint { grid-column: 1 / -1; }
+.shift-btn {
+  border: 1px solid color-mix(in srgb, var(--c) 40%, var(--line)); border-radius: 20px; padding: 16px 12px; cursor: pointer;
+  background: color-mix(in srgb, var(--c) 16%, var(--card)); box-shadow: var(--shadow);
+  transition: transform .12s ease;
+}
+.shift-btn:active { transform: scale(.97); }
+.shift-btn .name, .shift-btn .rate { display: block; }
+.shift-btn .name { font-size: 18px; font-weight: 700; overflow-wrap: anywhere; }
+.shift-btn .rate { color: var(--muted); font-size: 14px; margin-top: 2px; }
+.shift-mode { display: flex; margin-top: 22px; }
+.shift-mode button { flex: 1; }
+.period { justify-content: space-between; margin-top: 12px; }
+.period strong { font-size: 18px; }
+.period .btn:disabled { opacity: .35; cursor: default; }
+.shift-stats { grid-template-columns: 1.3fr 1fr .8fr; margin-top: 12px; }
+.shift-stats .stat { padding: 12px; min-width: 0; }
+.shift-stats .value { font-size: 19px; white-space: nowrap; }
+.item.static { cursor: default; }
+#shift-list .subject-row:disabled { opacity: .45; }
+.add-job { margin-top: 10px; }
+.toast {
+  position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 11;
+  display: flex; align-items: center; gap: 14px; width: max-content; max-width: calc(100% - 32px);
+  background: var(--text); color: var(--bg); border-radius: 14px; padding: 6px 8px 6px 16px; font-size: 15px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .3);
+}
+.toast button { border: 0; background: none; font-weight: 700; padding: 8px 10px; cursor: pointer; text-decoration: underline; }

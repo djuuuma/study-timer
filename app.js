@@ -13,7 +13,7 @@
  * Duration = (end ?? now) - start - paused time, so the timer stays correct across
  * reloads, closed tabs, locked phones and restarts.
  */
-const APP_VERSION = '12'; // bump on every release; must match VERSION in service-worker.js
+const APP_VERSION = '14'; // bump on every release; must match VERSION in service-worker.js
 const KEY = 'session-timer.v1';
 
 // Hourly "Still studying?" reminders (see worker/). Locally the app talks to `wrangler dev`.
@@ -26,6 +26,11 @@ const SETTINGS_KEY = 'session-timer.settings';
 const COLORS = ['#4f8cff', '#22c55e', '#f59e0b', '#a855f7', '#14b8a6', '#ec4899', '#ef4444'];
 const DEFAULT_SUBJECTS = ['OE', 'TP', 'OBP', 'LAG']; // preloaded for "Learning"
 const DATA_VERSION = 3;
+// Shift log: hours and amount are the defaults for one whole shift (not per hour).
+const DEFAULT_JOBS = [
+  { name: 'TC Arena', hours: 8, amount: 60, color: '#4f8cff' },
+  { name: 'FEF', hours: 2, amount: 50, color: '#22c55e' },
+];
 const DEFAULT_STREAKS = [
   { name: 'No junk food', color: '#22c55e' },
   { name: 'No smoking', color: '#14b8a6' },
@@ -43,7 +48,7 @@ const DEFAULT_SETTINGS = {
   lang: /^(bs|hr|sr)\b/i.test(navigator.language || '') ? 'bs' : 'en', // 'en' | 'bs'
   clock: 'auto',                                                     // 'auto' | '24' | '12'
   weekStart: 1,                                                      // 1 = Monday, 0 = Sunday
-  currency: '$',                                                     // '$' | '€' | 'KM' (earnings display)
+  currency: 'KM',                                                    // '$' | '€' | 'KM' (earnings display)
   notify: false,                                                     // hourly push reminders
   deviceId: '',                                                      // random id for the push server
 };
@@ -70,14 +75,22 @@ function saveSettings() {
 /* ---------- Translations ---------- */
 const I18N = {
   en: {
+    shifts: 'Shifts', hours: 'Hours', earned: 'Earned', month: 'Month', year: 'Year', view: 'View',
+    prev: 'Previous', next: 'Next', jobs: 'Jobs', byJob: 'By job', byMonth: 'By month', date: 'Date',
+    shiftsInMonth: 'Shifts this month', noShifts: 'No shifts in this month.', noJobs: 'Add a job in Manage first.',
+    addShift: 'Add shift', editShift: 'Edit shift', shiftAdded: (x) => `Added: ${x}, today`, undo: 'Undo',
+    deleteShiftQ: 'Delete this shift?', addJob: 'Add job', addJobBtn: '+ Add job', editJob: 'Edit job', name: 'Name',
+    hoursPerShift: 'Hours per shift', amountPerShift: 'Amount per shift',
+    jobHint: 'Changes apply to new shifts only. Shifts you already logged stay the same.',
+    deleteJobMsg: (n) => `Its logged shifts (${n}) stay in your totals. Only the button is removed.`,
+    exportShifts: 'Export shifts CSV',
+    badHours: 'Enter hours between 0 and 24.', badShiftAmount: 'Enter an amount of 0 or more.',
+    badDate: 'Enter a valid date.', futureDate: 'The date cannot be in the future.', badName: 'Enter a name.',
     timers: 'Timers', newBtn: '+ New', back: 'Back', subject: 'Subject', timeBySubject: 'Time by subject',
     recentSessions: 'Recent sessions', recentStreaks: 'Recent streaks',
     history: 'History', addBtn: '+ Add', filter: 'Filter', allTimers: 'All timers', noSessions: 'No sessions yet.',
     manage: 'Manage', newTimerPh: 'New timer, e.g. Reading', type: 'Type',
-    typeWork: 'Work stopwatch (time + earnings)', earnings: 'Earnings', addEarning: '+ Add',
-    totalEarned: 'Total earned', perHour: 'Per hour', earningsPh: 'Amount earned', addEarningTitle: 'Add earnings',
-    editEarning: 'Edit earnings', badAmount: 'Enter an amount greater than 0.', noEarnings: 'No earnings added yet.',
-    currency: 'Currency', earningsToggle: 'Earnings', deleteEarningQ: 'Delete this entry?',
+    currency: 'Currency', job: 'Job', amount: 'Amount',
     typeTimer: 'Stopwatch (track time spent)', typeStreak: 'Streak (time since last slip)', add: 'Add',
     settings: 'Settings', appearance: 'Appearance', themeSystem: 'System', themeLight: 'Light', themeDark: 'Dark',
     language: 'Language', timeFormat: 'Time format', auto: 'Auto', weekStart: 'Week starts on',
@@ -132,14 +145,22 @@ const I18N = {
     whenStopped: 'When did you stop?', stopNow: 'Just now', minAgo: (n) => `${n} min ago`, hourAgo: '1 hour ago',
   },
   bs: {
+    shifts: 'Smjene', hours: 'Sati', earned: 'Zarada', month: 'Mjesec', year: 'Godina', view: 'Prikaz',
+    prev: 'Prethodno', next: 'Sljedeće', jobs: 'Poslovi', byJob: 'Po poslu', byMonth: 'Po mjesecima', date: 'Datum',
+    shiftsInMonth: 'Smjene u mjesecu', noShifts: 'Nema smjena u ovom mjesecu.', noJobs: 'Prvo dodaj posao u Upravljanju.',
+    addShift: 'Dodaj smjenu', editShift: 'Uredi smjenu', shiftAdded: (x) => `Dodano: ${x}, danas`, undo: 'Poništi',
+    deleteShiftQ: 'Obrisati ovu smjenu?', addJob: 'Dodaj posao', addJobBtn: '+ Dodaj posao', editJob: 'Uredi posao', name: 'Naziv',
+    hoursPerShift: 'Sati po smjeni', amountPerShift: 'Iznos po smjeni',
+    jobHint: 'Promjene važe samo za nove smjene. Već upisane smjene ostaju iste.',
+    deleteJobMsg: (n) => `Upisane smjene (${n}) ostaju u zbiru. Uklanja se samo dugme.`,
+    exportShifts: 'Izvezi smjene CSV',
+    badHours: 'Unesi sate između 0 i 24.', badShiftAmount: 'Unesi iznos od 0 ili više.',
+    badDate: 'Unesi ispravan datum.', futureDate: 'Datum ne može biti u budućnosti.', badName: 'Unesi naziv.',
     timers: 'Tajmeri', newBtn: '+ Novi', back: 'Nazad', subject: 'Predmet', timeBySubject: 'Vrijeme po predmetu',
     recentSessions: 'Nedavne sesije', recentStreaks: 'Nedavni nizovi',
     history: 'Historija', addBtn: '+ Dodaj', filter: 'Filter', allTimers: 'Svi tajmeri', noSessions: 'Još nema sesija.',
     manage: 'Upravljanje', newTimerPh: 'Novi tajmer, npr. Čitanje', type: 'Vrsta',
-    typeWork: 'Radna štoperica (vrijeme + zarada)', earnings: 'Zarada', addEarning: '+ Dodaj',
-    totalEarned: 'Ukupno zarađeno', perHour: 'Po satu', earningsPh: 'Zarađeni iznos', addEarningTitle: 'Dodaj zaradu',
-    editEarning: 'Uredi zaradu', badAmount: 'Unesi iznos veći od 0.', noEarnings: 'Još nema unosa zarade.',
-    currency: 'Valuta', earningsToggle: 'Zarada', deleteEarningQ: 'Obrisati ovaj unos?',
+    currency: 'Valuta', job: 'Posao', amount: 'Iznos',
     typeTimer: 'Štoperica (utrošeno vrijeme)', typeStreak: 'Niz (vrijeme bez posrtaja)', add: 'Dodaj',
     settings: 'Postavke', appearance: 'Izgled', themeSystem: 'Sistem', themeLight: 'Svijetlo', themeDark: 'Tamno',
     language: 'Jezik', timeFormat: 'Format vremena', auto: 'Auto', weekStart: 'Sedmica počinje',
@@ -196,8 +217,8 @@ function t(key, ...args) {
 
 // Plural nouns: English has 2 forms, Bosnian 3 (1 sesija, 2 sesije, 5 sesija).
 const NOUNS = {
-  en: { session: ['session', 'sessions'], slip: ['slip', 'slips'] },
-  bs: { session: ['sesija', 'sesije', 'sesija'], slip: ['posrtaj', 'posrtaja', 'posrtaja'] },
+  en: { session: ['session', 'sessions'], slip: ['slip', 'slips'], shift: ['shift', 'shifts'] },
+  bs: { session: ['sesija', 'sesije', 'sesija'], slip: ['posrtaj', 'posrtaja', 'posrtaja'], shift: ['smjena', 'smjene', 'smjena'] },
 };
 function plural(n, noun) {
   const f = NOUNS[settings.lang][noun];
@@ -271,6 +292,7 @@ function applyTheme() {
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyTheme);
 
 /* ---------- Data ---------- */
+const defaultJobs = () => DEFAULT_JOBS.map((j) => ({ id: uid(), ...j }));
 function defaultState() {
   const id = uid();
   return {
@@ -281,7 +303,8 @@ function defaultState() {
       ...DEFAULT_STREAKS.map((a) => ({ id: uid(), ...a, type: 'streak' })),
     ],
     sessions: [],
-    earnings: [],
+    jobs: defaultJobs(),
+    shifts: [],
     selectedId: id,
   };
 }
@@ -292,7 +315,41 @@ function isValidState(s) {
     && s.sessions.every((x) => x && x.id && x.activityId && Number.isFinite(x.start)
       && (x.end === null || Number.isFinite(x.end))
       && (x.pauses === undefined || Array.isArray(x.pauses)))
-    && (s.earnings === undefined || Array.isArray(s.earnings));
+    && ['earnings', 'jobs', 'shifts'].every((k) => s[k] === undefined || Array.isArray(s[k]));
+}
+
+// Versions 12-13 kept money on the timers: earnings = [{ id, activityId, subjectId, amount, at }].
+// Each entry becomes one shift. The shift's id comes from the entry, so importing an old backup
+// again never adds it twice.
+function moveEarningsToShifts(s) {
+  const usedTime = new Set(); // tracked time counts once, even with two entries on one day
+  for (const e of Array.isArray(s.earnings) ? s.earnings : []) {
+    const a = e && s.activities.find((x) => x.id === e.activityId);
+    if (!a || !e.id || !Number.isFinite(e.at) || !(Number.isFinite(e.amount) && e.amount > 0)) continue;
+    const id = `earning-${e.id}`;
+    if (s.shifts.some((x) => x.id === id)) continue;
+    const subject = a.subjects.find((sb) => sb.id === e.subjectId);
+    const name = (subject || a).name;
+    const day = startOfDay(e.at);
+
+    // Hours: time tracked for that job on that day, else the usual hours if it is the usual pay, else 0.
+    const timeKey = `${day}|${a.id}|${subject ? subject.id : ''}`;
+    let ms = 0;
+    if (!usedTime.has(timeKey)) {
+      ms = s.sessions.filter((x) => x.activityId === a.id && x.end !== null && startOfDay(x.start) === day
+        && (x.subjectId || null) === (subject ? subject.id : null)).reduce((sum, x) => sum + dur(x), 0);
+      usedTime.add(timeKey);
+    }
+    let hours = Math.min(24, Math.round(ms / HOUR_MS * 100) / 100);
+    let j = s.jobs.find((x) => x.name.trim().toLowerCase() === name.trim().toLowerCase());
+    if (!hours && j && j.amount === e.amount) hours = j.hours;
+    if (!j) {
+      j = { id: uid(), name, hours, amount: e.amount, color: COLORS[(s.jobs.length * 2) % COLORS.length] };
+      s.jobs.push(j);
+    }
+    s.shifts.push({ id, jobId: j.id, date: dateKey(new Date(e.at)), hours, amount: e.amount });
+  }
+  delete s.earnings;
 }
 
 function normalize(s) {
@@ -305,15 +362,23 @@ function normalize(s) {
     }
   }
   if (!s.activities.length) s.activities = defaultState().activities;
-  if (!Array.isArray(s.earnings)) s.earnings = [];
+  // Shift log: jobs = [{ id, name, hours, amount, color, archived? }],
+  // shifts = [{ id, jobId, date: 'YYYY-MM-DD', hours, amount }]. A shift keeps its own hours and amount.
+  if (!Array.isArray(s.jobs)) s.jobs = defaultJobs();
+  if (!Array.isArray(s.shifts)) s.shifts = [];
+  const okNum = (n) => Number.isFinite(n) && n >= 0;
+  s.jobs = s.jobs.filter((j) => j && j.id && typeof j.name === 'string' && okNum(j.hours) && okNum(j.amount));
+  s.jobs.forEach((j, i) => { if (!COLORS.includes(j.color)) j.color = COLORS[i % COLORS.length]; });
+  const jobIds = new Set(s.jobs.map((j) => j.id));
+  s.shifts = s.shifts.filter((x) => x && x.id && jobIds.has(x.jobId) && /^\d{4}-\d{2}-\d{2}$/.test(x.date)
+    && okNum(x.hours) && okNum(x.amount));
   const ids = new Set(s.activities.map((a) => a.id));
   s.sessions = s.sessions.filter((x) => ids.has(x.activityId));
   s.sessions.forEach((x) => { if (!Array.isArray(x.pauses)) x.pauses = []; });
-  s.earnings = s.earnings.filter((e) => e && e.id && ids.has(e.activityId) && Number.isFinite(e.amount) && e.amount > 0 && Number.isFinite(e.at));
   s.activities.forEach((a, i) => {
     if (!a.color) a.color = COLORS[i % COLORS.length];
     if (a.type !== 'streak') a.type = 'timer';
-    a.earnings = a.type === 'timer' && a.earnings === true; // work timer: tracks money earned
+    delete a.earnings; // versions 12-13 tracked money on timers
   });
   // Subjects (stopwatch timers only): activity.subjects = [{ id, name }], session.subjectId
   s.activities.forEach((a) => {
@@ -335,19 +400,23 @@ function normalize(s) {
     const a = s.activities.find((y) => y.id === x.activityId);
     if (!x.subjectId || !a.subjects.some((sb) => sb.id === x.subjectId)) x.subjectId = null;
   });
+  moveEarningsToShifts(s);
   if (!ids.has(s.selectedId)) s.selectedId = s.activities[0].id;
   s.version = DATA_VERSION;
   return s;
 }
 
 function load() {
+  let raw = null;
   try {
-    const raw = localStorage.getItem(KEY);
+    raw = localStorage.getItem(KEY);
     if (raw) {
       const s = JSON.parse(raw);
       if (isValidState(s)) return normalize(s);
     }
   } catch (e) { console.error('Load failed', e); }
+  // Unreadable data: keep a copy, because the next save() overwrites it.
+  if (raw) try { localStorage.setItem(`${KEY}.unreadable`, raw); } catch (e) { console.error(e); }
   return defaultState();
 }
 
@@ -357,8 +426,7 @@ function save() {
   if (typeof schedulePushSync === 'function') schedulePushSync(); // tell the reminder server
 }
 
-let state = load();
-save(); // persist any migration
+let state; // loaded in Startup, once every helper the migrations use is defined
 
 /* ---------- In-app dialogs ----------
  * Replaces confirm()/prompt()/alert(): some browsers and embedded web views block
@@ -367,7 +435,7 @@ save(); // persist any migration
  *   await ask({ title, input: 'current value' })         -> string / null
  *   await ask({ title, message, cancel: false })         -> plain message
  */
-function ask({ title, message = '', ok = t('ok'), danger = false, input = null, cancel = true, extra = null, inputMode = 'text', placeholder = '' }) {
+function ask({ title, message = '', ok = t('ok'), danger = false, input = null, cancel = true, extra = null }) {
   const d = $('#ask-dialog');
   const inp = $('#ask-input');
   const okBtn = $('#ask-ok');
@@ -385,8 +453,6 @@ function ask({ title, message = '', ok = t('ok'), danger = false, input = null, 
   okBtn.className = `btn ${danger ? 'danger-fill' : 'primary'}`;
   cancelBtn.hidden = !cancel;
   inp.hidden = !wantsText;
-  inp.inputMode = inputMode;
-  inp.placeholder = placeholder;
   if (wantsText) inp.value = input;
 
   return new Promise((resolve) => {
@@ -421,18 +487,10 @@ const subjectOf = (s) => {
   return sb ? sb.name : null;
 };
 
-/* ---------- Earnings (work timers) ---------- */
-const earningsFor = (activityId) => state.earnings.filter((e) => e.activityId === activityId);
-const totalEarned = (activityId) => earningsFor(activityId).reduce((sum, e) => sum + e.amount, 0);
 function money(x) {
   const n = x.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return settings.currency === 'KM' ? `${n} KM` : `${settings.currency}${n}`;
 }
-function parseAmount(v) {
-  const n = parseFloat(String(v).trim().replace(',', '.'));
-  return Number.isFinite(n) && n > 0 && n < 1e9 ? Math.round(n * 100) / 100 : null;
-}
-
 function pausedMs(s) {
   const lo = s.start, hi = s.end ?? now();
   return s.pauses.reduce((sum, p) => sum + Math.max(0, Math.min(p.end ?? hi, hi) - Math.max(p.start, lo)), 0);
@@ -569,7 +627,6 @@ function homeItem(a) {
       : `<span class="dur idle">${t('notStarted')}</span>`;
   } else {
     sub = `${t('stopwatch')} · ${t('total', `<span data-live-total="${a.id}">${human(timerStats(a.id).total)}</span>`)}`;
-    if (a.earnings) sub += ` · ${money(totalEarned(a.id))}`;
     const subj = run && subjectOf(run);
     if (subj) sub += ` · ${t('nowSubject', esc(subj))}`;
     if (paused) right = `<span class="dur paused" data-live-session="${run.id}">${clock(dur(run))}</span>`;
@@ -649,11 +706,6 @@ function renderTimerLive() {
       [t('averageSession'), st.avg ? human(st.avg) : '–'],
       [t('longestSession'), st.longest ? human(st.longest) : '–'],
     ];
-    if (sel.earnings) {
-      const earned = totalEarned(sel.id);
-      rows.splice(1, 0, [t('totalEarned'), money(earned)]);
-      rows.splice(2, 0, [t('perHour'), st.total >= 60000 && earned ? money(earned / (st.total / HOUR_MS)) : '–']);
-    }
     $('#stats').innerHTML = statTiles(rows);
   }
 }
@@ -698,19 +750,6 @@ function renderSubjects(sel, run) {
     </button></li>`).join('');
 }
 
-function renderEarnings(sel) {
-  const on = sel.type === 'timer' && sel.earnings;
-  $('#earnings-box').hidden = !on;
-  if (!on) return;
-  const list = earningsFor(sel.id).sort((a, b) => b.at - a.at);
-  $('#earnings-list').innerHTML = list.length ? list.slice(0, 20).map((e) => `<li>
-    <button class="item" data-earning="${e.id}" style="--c:${sel.color}">
-      <span class="dot"></span>
-      <span class="main"><span class="title">${esc(dayLabel(e.at))}</span><span class="sub">${esc(timeFmt.format(e.at))}</span></span>
-      <span class="dur">+${esc(money(e.amount))}</span>
-    </button></li>`).join('') : `<li><p class="empty">${t('noEarnings')}</p></li>`;
-}
-
 function renderTimer() {
   const sel = activity(state.selectedId);
   const run = runningFor(sel.id);
@@ -719,7 +758,6 @@ function renderTimer() {
   $('#view-timer').style.setProperty('--c', sel.color);
   $('.clock-wrap').style.setProperty('--sweep-delay', `-${run ? (dur(run) % 60000) / 1000 : 0}s`);
   renderSubjects(sel, run);
-  renderEarnings(sel);
   renderControls(sel, run);
   renderTimerLive();
 
@@ -763,6 +801,97 @@ function renderHistory() {
   }).join('');
 }
 
+/* ---------- Shifts view ----------
+ * A log of whole shifts and what each one paid. Separate from the timers.
+ */
+let shiftMode = 'month';  // 'month' | 'year'
+let shiftPeriod = null;   // { y, m }; null = the current month, so it follows the calendar
+
+const job = (id) => state.jobs.find((j) => j.id === id);
+const activeJobs = () => state.jobs.filter((j) => !j.archived);
+const dateKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const keyToDate = (k) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
+const monthKey = (y, m) => `${y}-${pad(m + 1)}`;
+const thisMonth = () => { const d = new Date(); return { y: d.getFullYear(), m: d.getMonth() }; };
+const num = (n) => { const x = String(Math.round(n * 100) / 100); return settings.lang === 'bs' ? x.replace('.', ',') : x; };
+const hoursText = (n) => `${num(n)}h`;
+const shiftMoney = (n) => money(n).replace(/\.00(?=$| )/, ''); // 60 KM rather than 60.00 KM
+
+function monthName(m) {
+  return settings.lang === 'bs' ? cap(BS_DATES.months[m])
+    : new Intl.DateTimeFormat('en-US', { month: 'long' }).format(new Date(2024, m, 1));
+}
+// Accepts "7,5" and "7.5"; null when it isn't a plain number.
+function parseNum(v) {
+  const x = String(v).trim().replace(',', '.');
+  return /^\d+(\.\d+)?$/.test(x) ? Math.round(Number(x) * 100) / 100 : null;
+}
+const shiftsIn = (prefix) => state.shifts.filter((s) => s.date.startsWith(`${prefix}-`));
+const shiftTotals = (list) => list.reduce((r, s) => (
+  { count: r.count + 1, hours: r.hours + s.hours, amount: r.amount + s.amount }), { count: 0, hours: 0, amount: 0 });
+
+function renderShifts() {
+  const jobs = activeJobs();
+  $('#shift-buttons').innerHTML = jobs.length ? jobs.map((j) => `<button class="shift-btn" data-add-shift="${j.id}" style="--c:${j.color}">
+      <span class="name">+ ${esc(j.name)}</span><span class="rate">${hoursText(j.hours)} · ${shiftMoney(j.amount)}</span>
+    </button>`).join('') : `<p class="hint">${t('noJobs')}</p>`;
+  $('#new-shift').hidden = !state.jobs.length;
+
+  const cur = thisMonth();
+  const { y, m } = shiftPeriod || cur;
+  const yearly = shiftMode === 'year';
+  document.querySelectorAll('#shift-mode button').forEach((b) => {
+    b.classList.toggle('active', b.dataset.mode === shiftMode);
+    b.setAttribute('aria-pressed', b.dataset.mode === shiftMode);
+  });
+  $('#shift-period').textContent = yearly ? y : `${monthName(m)} ${y}`;
+  $('#shift-next').disabled = yearly ? y >= cur.y : monthKey(y, m) >= monthKey(cur.y, cur.m);
+
+  const list = shiftsIn(yearly ? String(y) : monthKey(y, m));
+  const total = shiftTotals(list);
+  $('#shift-stats').innerHTML = statTiles([
+    [t('earned'), shiftMoney(total.amount)], [t('hours'), hoursText(total.hours)], [t('shifts'), total.count],
+  ]);
+
+  const rows = state.jobs.map((j) => ({ j, r: shiftTotals(list.filter((s) => s.jobId === j.id)) })).filter((x) => x.r.count);
+  $('#shift-jobs-title').hidden = !rows.length;
+  $('#shift-jobs').innerHTML = rows.map(({ j, r }) => `<li><div class="item static" style="--c:${j.color}">
+    <span class="dot"></span>
+    <span class="main"><span class="title">${esc(j.name)}</span><span class="sub">${plural(r.count, 'shift')} · ${hoursText(r.hours)}</span></span>
+    <span class="dur">${shiftMoney(r.amount)}</span></div></li>`).join('');
+
+  $('#shift-list-title').textContent = yearly ? t('byMonth') : t('shiftsInMonth');
+  $('#shift-list').innerHTML = yearly ? yearRows(y, cur) : monthRows(list);
+}
+
+function monthRows(list) {
+  if (!list.length) return `<li><p class="empty">${t('noShifts')}</p></li>`;
+  // Newest day first; within a day, the last one added first.
+  return [...list].reverse().sort((a, b) => b.date.localeCompare(a.date)).map((s) => {
+    const j = job(s.jobId);
+    return `<li><button class="item" data-shift="${s.id}" style="--c:${j.color}">
+      <span class="dot"></span>
+      <span class="main"><span class="title">${dayLabel(keyToDate(s.date))}</span><span class="sub">${esc(j.name)} · ${hoursText(s.hours)}</span></span>
+      <span class="dur">${shiftMoney(s.amount)}</span></button></li>`;
+  }).join('');
+}
+
+function yearRows(y, cur) {
+  const months = Array.from({ length: 12 }, (_, m) => shiftTotals(shiftsIn(monthKey(y, m))));
+  const max = Math.max(1, ...months.map((r) => r.amount));
+  return months.map((r, m) => `<li><button class="item subject-row" data-month="${m}" ${monthKey(y, m) > monthKey(cur.y, cur.m) ? 'disabled' : ''} style="--c:var(--accent)">
+    <span class="bar" style="width:${(r.amount / max) * 100}%"></span>
+    <span class="main"><span class="title">${monthName(m)}</span><span class="sub">${r.count ? `${plural(r.count, 'shift')} · ${hoursText(r.hours)}` : '–'}</span></span>
+    <span class="dur">${r.count ? shiftMoney(r.amount) : ''}</span></button></li>`).join('');
+}
+
+function renderJobs() {
+  $('#job-list').innerHTML = activeJobs().map((j) => `<li><button class="item" data-job="${j.id}" style="--c:${j.color}">
+    <span class="dot"></span>
+    <span class="main"><span class="title">${esc(j.name)}</span><span class="sub">${hoursText(j.hours)} · ${shiftMoney(j.amount)}</span></span>
+    <span class="chev">${ICONS.chevron}</span></button></li>`).join('');
+}
+
 /* ---------- Manage view ---------- */
 function renderActivities() {
   $('#activity-list').innerHTML = state.activities.map((a) => {
@@ -772,16 +901,16 @@ function renderActivities() {
       sub = `${t('streak')} · ${st.current ? t('currentX', human(st.current)) : t('notStartedLower')} · ${plural(st.slips, 'slip')}`;
     } else {
       const st = timerStats(a.id);
-      sub = `${t('stopwatch')} · ${human(st.total)} · ${plural(st.count, 'session')}${a.earnings ? ` · ${money(totalEarned(a.id))}` : ''}`;
+      sub = `${t('stopwatch')} · ${human(st.total)} · ${plural(st.count, 'session')}`;
     }
     return `<li><div class="item" style="--c:${a.color}">
       <span class="dot"></span>
       <span class="main"><span class="title">${esc(a.name)}</span><span class="sub">${sub}</span></span>
-      ${a.type === 'timer' ? `<button class="btn small${a.earnings ? ' primary' : ''}" data-earnings-toggle="${a.id}" aria-pressed="${!!a.earnings}">${t('earningsToggle')}</button>` : ''}
       <button class="btn small" data-rename="${a.id}">${t('rename')}</button>
       <button class="btn small danger" data-delete="${a.id}">${t('delete')}</button>
     </div></li>`;
   }).join('');
+  renderJobs();
   renderSettings();
 }
 
@@ -818,12 +947,13 @@ document.querySelector('.settings').addEventListener('click', (e) => {
 });
 
 /* ---------- Rendering / navigation ---------- */
-const VIEWS = ['home', 'timer', 'history', 'activities'];
+const VIEWS = ['home', 'timer', 'shifts', 'history', 'activities'];
 let currentView = 'home';
 
 function render() {
   if (currentView === 'home') renderHome();
   if (currentView === 'timer') renderTimer();
+  if (currentView === 'shifts') renderShifts();
   if (currentView === 'history') renderHistory();
   if (currentView === 'activities') renderActivities();
   updateTitle();
@@ -831,6 +961,7 @@ function render() {
 
 function show(view) {
   currentView = view;
+  if (view === 'shifts') { shiftPeriod = null; shiftMode = 'month'; } // always open on the current month
   for (const v of VIEWS) $(`#view-${v}`).hidden = v !== view;
   const tab = view === 'timer' ? 'home' : view;
   document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('active', b.dataset.view === tab));
@@ -993,35 +1124,162 @@ $('#by-subject').addEventListener('click', async (e) => {
   render();
 });
 
-/* ---------- Earnings actions ---------- */
-$('#add-earning').addEventListener('click', async () => {
-  const sel = activity(state.selectedId);
-  const val = await ask({ title: t('addEarningTitle'), message: settings.currency, input: '', inputMode: 'decimal',
-    placeholder: t('earningsPh'), ok: t('add') });
-  if (val === null) return;
-  const amount = parseAmount(val);
-  if (amount === null) return ask({ title: t('couldNotSave'), message: t('badAmount'), cancel: false });
-  state.earnings.push({ id: uid(), activityId: sel.id, amount, at: now() });
+/* ---------- Shift actions ---------- */
+let toastTimer = null;
+function toast(text, onUndo) {
+  const el = $('#toast');
+  const hide = () => { clearTimeout(toastTimer); el.hidden = true; };
+  hide();
+  $('#toast-text').textContent = text;
+  $('#toast-undo').onclick = () => { hide(); onUndo(); };
+  el.hidden = false;
+  toastTimer = setTimeout(hide, 6000);
+}
+
+$('#shift-buttons').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-add-shift]');
+  if (!b) return;
+  const j = job(b.dataset.addShift);
+  const s = { id: uid(), jobId: j.id, date: dateKey(new Date()), hours: j.hours, amount: j.amount };
+  state.shifts.push(s);
+  shiftPeriod = null; // show the period the new shift is in
   save();
+  if (navigator.vibrate) navigator.vibrate(15);
+  render();
+  toast(t('shiftAdded', j.name), () => {
+    state.shifts = state.shifts.filter((x) => x.id !== s.id);
+    save();
+    render();
+  });
+});
+
+function moveShiftPeriod(step) {
+  const { y, m } = shiftPeriod || thisMonth();
+  const d = shiftMode === 'year' ? new Date(y + step, m, 1) : new Date(y, m + step, 1);
+  const cur = thisMonth();
+  shiftPeriod = { y: d.getFullYear(), m: d.getMonth() };
+  if (monthKey(shiftPeriod.y, shiftPeriod.m) >= monthKey(cur.y, cur.m)) shiftPeriod = null;
+  render();
+}
+$('#shift-prev').addEventListener('click', () => moveShiftPeriod(-1));
+$('#shift-next').addEventListener('click', () => moveShiftPeriod(1));
+$('#shift-mode').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-mode]');
+  if (b) { shiftMode = b.dataset.mode; render(); }
+});
+$('#shift-list').addEventListener('click', (e) => {
+  const month = e.target.closest('[data-month]');
+  const shift = e.target.closest('[data-shift]');
+  if (month) {
+    shiftPeriod = { y: (shiftPeriod || thisMonth()).y, m: Number(month.dataset.month) };
+    shiftMode = 'month';
+    window.scrollTo(0, 0);
+    render();
+  } else if (shift) openShift(shift.dataset.shift);
+});
+
+const shiftDlg = $('#shift-dialog');
+let editingShift = null;
+function formError(sel, msg) { const p = $(sel); p.textContent = msg; p.hidden = false; }
+
+function openShift(id) {
+  const s = id ? state.shifts.find((x) => x.id === id) : null;
+  editingShift = s ? s.id : null;
+  // Deleted jobs are offered only when editing a shift that already uses one.
+  const jobs = state.jobs.filter((j) => !j.archived || (s && s.jobId === j.id));
+  if (!jobs.length) return ask({ title: t('noJobs'), cancel: false });
+  const j = s ? job(s.jobId) : jobs[0];
+  $('#sh-title').textContent = s ? t('editShift') : t('addShift');
+  $('#sh-job').innerHTML = jobs.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('');
+  $('#sh-job').value = j.id;
+  $('#sh-date').max = dateKey(new Date());
+  $('#sh-date').value = s ? s.date : dateKey(new Date());
+  $('#sh-hours').value = num((s || j).hours);
+  $('#sh-amount').value = num((s || j).amount);
+  $('#sh-amount-label').textContent = `${t('amount')} (${settings.currency})`;
+  $('#sh-delete').hidden = !s;
+  $('#sh-error').hidden = true;
+  shiftDlg.showModal();
+}
+$('#new-shift').addEventListener('click', () => openShift(null));
+$('#sh-job').addEventListener('change', (e) => { // another job: fill in its usual hours and amount
+  const j = job(e.target.value);
+  $('#sh-hours').value = num(j.hours);
+  $('#sh-amount').value = num(j.amount);
+});
+$('#sh-cancel').addEventListener('click', () => shiftDlg.close());
+$('#shift-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const date = $('#sh-date').value;
+  const hours = parseNum($('#sh-hours').value);
+  const amount = parseNum($('#sh-amount').value);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return formError('#sh-error', t('badDate'));
+  if (date > dateKey(new Date())) return formError('#sh-error', t('futureDate'));
+  if (hours === null || hours > 24) return formError('#sh-error', t('badHours'));
+  if (amount === null) return formError('#sh-error', t('badShiftAmount'));
+  const data = { jobId: $('#sh-job').value, date, hours, amount };
+  const s = editingShift && state.shifts.find((x) => x.id === editingShift);
+  if (s) Object.assign(s, data);
+  else state.shifts.push({ id: uid(), ...data });
+  const d = keyToDate(date);
+  if (shiftMode === 'month' || !s) shiftPeriod = { y: d.getFullYear(), m: d.getMonth() }; // show where it went
+  save();
+  shiftDlg.close();
+  render();
+});
+$('#sh-delete').addEventListener('click', async () => {
+  if (!await ask({ title: t('deleteShiftQ'), message: t('cannotUndo'), ok: t('delete'), danger: true })) return;
+  state.shifts = state.shifts.filter((x) => x.id !== editingShift);
+  save();
+  shiftDlg.close();
   render();
 });
 
-$('#earnings-list').addEventListener('click', async (e) => {
-  const b = e.target.closest('[data-earning]');
-  if (!b) return;
-  const entry = state.earnings.find((x) => x.id === b.dataset.earning);
-  if (!entry) return;
-  const res = await ask({ title: t('editEarning'), message: `${dayLabel(entry.at)} ${timeFmt.format(entry.at)} · ${settings.currency}`,
-    input: String(entry.amount), inputMode: 'decimal', ok: t('save'), extra: t('delete') });
-  if (res === 'extra') {
-    if (!await ask({ title: t('deleteEarningQ'), message: t('cannotUndo'), ok: t('delete'), danger: true })) return;
-    state.earnings = state.earnings.filter((x) => x.id !== entry.id);
-  } else if (res !== null && res !== false) {
-    const amount = parseAmount(res);
-    if (amount === null) return ask({ title: t('couldNotSave'), message: t('badAmount'), cancel: false });
-    entry.amount = amount;
-  } else return;
+/* ---------- Jobs (Manage) ---------- */
+const jobDlg = $('#job-dialog');
+let editingJob = null;
+function openJob(id) {
+  const j = id ? job(id) : null;
+  editingJob = j ? j.id : null;
+  $('#jd-title').textContent = j ? t('editJob') : t('addJob');
+  $('#jd-name').value = j ? j.name : '';
+  $('#jd-hours').value = j ? num(j.hours) : '';
+  $('#jd-amount').value = j ? num(j.amount) : '';
+  $('#jd-amount-label').textContent = `${t('amountPerShift')} (${settings.currency})`;
+  $('#jd-hint').hidden = !j;
+  $('#jd-delete').hidden = !j;
+  $('#jd-error').hidden = true;
+  jobDlg.showModal();
+}
+$('#add-job').addEventListener('click', () => openJob(null));
+$('#job-list').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-job]');
+  if (b) openJob(b.dataset.job);
+});
+$('#jd-cancel').addEventListener('click', () => jobDlg.close());
+$('#job-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const name = $('#jd-name').value.trim();
+  const hours = parseNum($('#jd-hours').value);
+  const amount = parseNum($('#jd-amount').value);
+  if (!name) return formError('#jd-error', t('badName'));
+  if (!hours || hours > 24) return formError('#jd-error', t('badHours'));
+  if (amount === null) return formError('#jd-error', t('badShiftAmount'));
+  const j = editingJob && job(editingJob);
+  if (j) Object.assign(j, { name, hours, amount });
+  else state.jobs.push({ id: uid(), name, hours, amount, color: COLORS[(state.jobs.length * 2) % COLORS.length] });
   save();
+  jobDlg.close();
+  render();
+});
+$('#jd-delete').addEventListener('click', async () => {
+  const j = job(editingJob);
+  const n = state.shifts.filter((s) => s.jobId === j.id).length;
+  if (!await ask({ title: t('deleteQ', j.name), message: n ? t('deleteJobMsg', n) : '', ok: t('delete'), danger: true })) return;
+  if (n) j.archived = true; // its shifts still need the name
+  else state.jobs = state.jobs.filter((x) => x.id !== j.id);
+  save();
+  jobDlg.close();
   render();
 });
 
@@ -1114,8 +1372,7 @@ $('#add-activity').addEventListener('submit', (e) => {
   const name = input.value.trim();
   if (!name) return;
   const color = COLORS[state.activities.length % COLORS.length];
-  const kind = $('#new-activity-type').value;
-  const a = { id: uid(), name, color, type: kind === 'streak' ? 'streak' : 'timer', earnings: kind === 'work', subjects: [] };
+  const a = { id: uid(), name, color, type: $('#new-activity-type').value === 'streak' ? 'streak' : 'timer', subjects: [] };
   state.activities.push(a);
   input.value = '';
   save();
@@ -1123,14 +1380,6 @@ $('#add-activity').addEventListener('submit', (e) => {
 });
 
 $('#activity-list').addEventListener('click', async (e) => {
-  const tog = e.target.closest('[data-earnings-toggle]');
-  if (tog) {
-    const a = activity(tog.dataset.earningsToggle);
-    a.earnings = !a.earnings;
-    save();
-    render();
-    return;
-  }
   const ren = e.target.closest('[data-rename]');
   const del = e.target.closest('[data-delete]');
   if (ren) {
@@ -1152,7 +1401,6 @@ $('#activity-list').addEventListener('click', async (e) => {
     if (!ok) return;
     state.activities = state.activities.filter((x) => x.id !== a.id);
     state.sessions = state.sessions.filter((x) => x.activityId !== a.id);
-    state.earnings = state.earnings.filter((x) => x.activityId !== a.id);
     normalize(state);
     save();
     render();
@@ -1192,6 +1440,14 @@ $('#export-csv').addEventListener('click', () => {
   saveFile(`session-timer-${stamp()}.csv`, rows.map((r) => r.map(csvCell).join(',')).join('\n'), 'text/csv');
 });
 
+$('#export-shifts').addEventListener('click', () => {
+  const rows = [['date', 'job', 'hours', 'amount']];
+  for (const s of [...state.shifts].sort((a, b) => a.date.localeCompare(b.date))) {
+    rows.push([s.date, job(s.jobId).name, s.hours, s.amount]);
+  }
+  saveFile(`shifts-${stamp()}.csv`, rows.map((r) => r.map(csvCell).join(',')).join('\n'), 'text/csv');
+});
+
 $('#import-json').addEventListener('change', async (e) => {
   const file = e.target.files[0];
   e.target.value = '';
@@ -1205,6 +1461,8 @@ $('#import-json').addEventListener('change', async (e) => {
       ok: t('replace'), danger: true,
     });
     if (!ok) return;
+    // Backups made before the shift log existed have no shifts: keep the ones on this device.
+    if (!Array.isArray(data.shifts)) { data.jobs = state.jobs; data.shifts = state.shifts; }
     state = normalize(data);
     save();
     render();
@@ -1413,6 +1671,8 @@ function setupUpdates() {
 
 /* ---------- Startup ---------- */
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+state = load();
+save(); // persist any migration
 setupUpdates();
 applyTheme();
 buildFormatters();
