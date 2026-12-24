@@ -3,6 +3,11 @@
 A stopwatch for tracking total time and sessions per activity (e.g. Learning).
 It's a plain HTML/CSS/JS web app that you can install on your iPhone home screen.
 
+## Shifts
+The **Shifts** tab logs whole shifts: one tap on a job adds today's shift with its usual hours and pay.
+See totals per month and per year. Edit the jobs (hours and pay per shift) under **Manage → Jobs**.
+Shifts are separate from the timers.
+
 ## Run it on your PC
 ```powershell
 python -m http.server 8765
