@@ -86,7 +86,7 @@ button { -webkit-user-select: none; user-select: none; }
   border-radius: 12px; padding: 9px 14px; cursor: pointer; font-weight: 500;
   transition: transform .12s ease, background .15s ease;
 }
-.btn:active { transform: scale(.97); }
+.btn:active { transform: scale(.94); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .btn.danger { color: var(--danger); }
 .btn.danger-fill { background: var(--danger); border-color: var(--danger); color: #fff; }
@@ -136,7 +136,7 @@ button.item:active { background: var(--card-2); }
   padding: 16px; box-shadow: var(--shadow); gap: 14px;
   transition: transform .12s ease;
 }
-.home-list .item:active { transform: scale(.985); background: var(--card); }
+.home-list .item:active { transform: scale(.97); background: var(--card); }
 .home-list .item.is-running { border-color: color-mix(in srgb, var(--c) 45%, var(--line)); }
 .home-list .title { font-size: 17px; }
 .home-list .dur { font-size: 17px; }
@@ -174,7 +174,7 @@ button.item:active { background: var(--card-2); }
   padding: 7px 13px; cursor: pointer; font-size: 14.5px; font-weight: 500;
   transition: background .15s ease, color .15s ease, transform .12s ease;
 }
-.chip:active { transform: scale(.95); }
+.chip:active { transform: scale(.92); }
 .chip.selected { background: var(--c); border-color: var(--c); color: #fff; font-weight: 600; box-shadow: 0 6px 16px -8px var(--c); }
 .chip.add-chip { border-style: dashed; color: var(--muted); background: transparent; }
 
@@ -218,7 +218,7 @@ button.item:active { background: var(--card-2); }
   transition: transform .12s ease, filter .15s ease;
 }
 .big-btn svg { width: 22px; height: 22px; }
-.big-btn:active { transform: scale(.97); filter: brightness(.95); }
+.big-btn:active { transform: scale(.94); filter: brightness(.95); }
 .big-btn.stop { background: var(--stop); box-shadow: 0 12px 26px -14px var(--stop); }
 .big-btn.pause { background: var(--pause); color: #241800; box-shadow: 0 12px 26px -14px var(--pause); }
 .big-btn.ghost { background: var(--card); color: var(--stop); border: 1px solid var(--line); box-shadow: var(--shadow); }
@@ -336,9 +336,9 @@ dialog .row { margin-top: 8px; }
 .shift-btn {
   border: 1px solid color-mix(in srgb, var(--c) 40%, var(--line)); border-radius: 20px; padding: 16px 12px; cursor: pointer;
   background: color-mix(in srgb, var(--c) 16%, var(--card)); box-shadow: var(--shadow);
-  transition: transform .12s ease;
+  position: relative; overflow: hidden;
 }
-.shift-btn:active { transform: scale(.97); }
+.shift-btn:active { transform: scale(.93); }
 .shift-btn .name, .shift-btn .rate { display: block; }
 .shift-btn .name { font-size: 18px; font-weight: 700; overflow-wrap: anywhere; }
 .shift-btn .rate { color: var(--muted); font-size: 14px; margin-top: 2px; }
@@ -360,3 +360,23 @@ dialog .row { margin-top: 8px; }
   box-shadow: 0 10px 30px rgba(0, 0, 0, .3);
 }
 .toast button { border: 0; background: none; font-weight: 700; padding: 8px 10px; cursor: pointer; text-decoration: underline; }
+
+/* ============ Motion ============ */
+/* Buttons sink at once when pressed and spring back when released. */
+.btn, .big-btn, .chip, .shift-btn, .home-list .item, .tabs button svg, .seg button {
+  transition: transform .35s cubic-bezier(.34, 1.7, .5, 1), background .15s ease, color .15s ease, filter .15s ease;
+}
+.btn:active, .big-btn:active, .chip:active, .shift-btn:active, .home-list .item:active,
+.tabs button:active svg, .seg button:active { transition-duration: .05s; }
+.tabs button:active svg { transform: scale(.8); }
+.seg button:active { transform: scale(.94); }
+.subject-row .bar { transform-origin: left; }
+#fx { position: fixed; inset: 0; z-index: 12; pointer-events: none; overflow: hidden; }
+.spark { position: absolute; }
+.spark.bit { border-radius: 50%; background: var(--c); }
+.spark.ring { border-radius: 50%; border: 5px solid var(--c); }
+.spark.fly {
+  padding: 6px 14px; border-radius: 999px; background: var(--c); color: #fff; font-weight: 700; font-size: 17px;
+  white-space: nowrap; box-shadow: 0 8px 22px -6px var(--c);
+}
+.ripple { position: absolute; border-radius: 50%; background: var(--c); pointer-events: none; }
