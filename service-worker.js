@@ -4,7 +4,7 @@
 // browser to keep for 10 minutes. Falls back to the cached copy when offline.
 //
 // Bump VERSION on every release; it must match APP_VERSION in app.js.
-const VERSION = '19';
+const VERSION = '20';
 const CACHE = `lova-v${VERSION}`;
 const ASSETS = [
   './', 'index.html', 'style.css', 'icons.js', 'i18n.js', 'migrate.js', 'app.js', 'manifest.json',

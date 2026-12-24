@@ -6,6 +6,7 @@
  *   jobs:    [{ id, name, hours, amount, color, archived? }]          one-tap income
  *   cats:    [{ id, dir: 'in' | 'out', name, icon, color, archived? }]
  *   tx:      [{ id, dir: 'in' | 'out', cat, amount, date: 'YYYY-MM-DD', at, hours?, note? }]
+ *   goal:    { name, amount, date? } or null                      what the piggy bank is for
  * tx.cat is the id of a job, of a category, or 'piggy'. The piggy bank is a second account:
  * 'out' to it leaves the wallet and lands there, 'in' from it comes back.
  *
@@ -14,7 +15,7 @@
  *
  * Files: icons.js, i18n.js (texts), migrate.js (data from the old timer app), app.js.
  */
-const APP_VERSION = '19'; // bump on every release; must match VERSION in service-worker.js
+const APP_VERSION = '20'; // bump on every release; must match VERSION in service-worker.js
 const KEY = 'lova.v1';
 const SETTINGS_KEY = 'lova.settings';
 const DATA_VERSION = 1;
@@ -126,7 +127,7 @@ function firstCats() {
 }
 const nextJobColor = (jobs) => JOB_COLORS.find((c) => !jobs.some((j) => j.color === c)) || JOB_COLORS[jobs.length % JOB_COLORS.length];
 const freshState = () => ({
-  version: DATA_VERSION, jobs: [], cats: firstCats(), tx: [],
+  version: DATA_VERSION, jobs: [], cats: firstCats(), tx: [], goal: null,
   opening: { at: Date.now(), date: today(), wallet: 0, piggy: 0, set: false },
 });
 
@@ -150,6 +151,9 @@ function normalize(s) {
     at: Number.isFinite(o.at) ? o.at : Date.now(), date: /^\d{4}-\d{2}-\d{2}$/.test(o.date) ? o.date : today(),
     wallet: Number.isFinite(o.wallet) ? o.wallet : 0, piggy: Number.isFinite(o.piggy) ? o.piggy : 0, set: o.set === true,
   };
+  const g = s.goal;
+  s.goal = g && typeof g.name === 'string' && Number.isFinite(g.amount) && g.amount > 0
+    ? { name: g.name, amount: g.amount, ...(/^\d{4}-\d{2}-\d{2}$/.test(g.date) ? { date: g.date } : {}) } : null;
   s.version = DATA_VERSION;
   return s;
 }
@@ -220,6 +224,8 @@ const counts = (x) => x.at > state.opening.at && x.date >= state.opening.date;
 const effect = (x) => (x.dir === 'in' ? x.amount : -x.amount);
 const walletBalance = () => round2(state.tx.reduce((n, x) => n + (counts(x) ? effect(x) : 0), state.opening.wallet));
 const piggyBalance = () => round2(state.tx.reduce((n, x) => n - (x.cat === PIGGY && counts(x) ? effect(x) : 0), state.opening.piggy));
+// How far the savings goal is, 0 to 1; null without a goal.
+const goalPart = (piggy = piggyBalance()) => (state.goal ? Math.min(1, Math.max(0, piggy / state.goal.amount)) : null);
 const newAt = () => Math.max(Date.now(), state.opening.at + 1, ...state.tx.slice(-1).map((x) => x.at + 1)); // always after the last one
 
 const txIn = (prefix) => state.tx.filter((x) => x.date.startsWith(prefix));
@@ -397,6 +403,11 @@ function renderHome() {
   $('#flow-out').textContent = money(sum(month, 'out'));
   setNumber($('#piggy-amount'), piggyBalance());
   $('#piggy-total').textContent = t('withWallet', money(walletBalance() + piggyBalance()));
+  const g = state.goal;
+  $('#home-goal').hidden = !g;
+  if (g) {
+    $('#home-goal').innerHTML = `${goalBar()}<span class="line sub"><span>${esc(g.name)}</span><span>${goalPart() === 1 ? t('goalDone') : t('goalLeft', money(g.amount - piggyBalance()))}</span></span>`;
+  }
 
   const lateBackup = Date.now() - settings.backupAt > 30 * DAY_MS && state.tx.length > 0;
   $('#notice').innerHTML = !state.opening.set
@@ -416,7 +427,37 @@ function renderHome() {
 }
 
 /* ---------- Piggy bank ---------- */
+const goalBar = () => `<span class="goal-bar"><i style="width:${goalPart() * 100}%"></i></span>`;
+
+// What to put aside to make the date: per month, per week, or the days left.
+function goalPace() {
+  const { amount, date } = state.goal;
+  if (!date) return '';
+  const days = Math.round((keyToDate(date) - keyToDate(today())) / DAY_MS);
+  const by = `${shortDay(date)}${date.slice(0, 4) === today().slice(0, 4) ? '' : ` ${date.slice(0, 4)}`}`;
+  if (days < 0) return t('goalLate', by);
+  if (days <= 7) return days ? t('goalDays', plural(days, 'day')) : t('goalToday');
+  const left = amount - piggyBalance();
+  return days > 45 ? t('perMonth', money(Math.ceil(left / (days / 30.4375))), by) : t('perWeek', money(Math.ceil(left / (days / 7))), by);
+}
+
+function renderGoal() {
+  const g = state.goal;
+  if (!g) {
+    $('#goal').innerHTML = `<button class="goal-new" data-goal>${icon('target')}<span>${t('setGoal')}</span></button>`;
+    return;
+  }
+  const done = goalPart() === 1;
+  $('#goal').innerHTML = `<button class="goal-card" data-goal>
+    <span class="goal-head">${tile({ icon: done ? 'trophy' : 'target', color: PIGGY_COLOR })}
+      <span class="main"><span class="title">${esc(g.name)}</span><span class="sub">${t('goalOf', money(piggyBalance()), money(g.amount))}</span></span>
+      <strong>${Math.floor(goalPart() * 100)}%</strong></span>
+    ${goalBar()}
+    <span class="goal-foot"><strong>${done ? t('goalDone') : t('goalLeft', money(g.amount - piggyBalance()))}</strong><span>${done ? '' : goalPace()}</span></span></button>`;
+}
+
 function renderPiggy() {
+  renderGoal();
   const list = state.tx.filter((x) => x.cat === PIGGY);
   setNumber($('#piggy-balance'), piggyBalance());
   $('#piggy-list').innerHTML = list.length ? dayGroups(list, true) : `<div class="empty"><p>${t('piggyHint')}</p></div>`;
@@ -662,6 +703,7 @@ function growCharts() {
     $$('#stats-chart .track i').forEach((el, i) => anim(el, [{ transform: 'scaleY(0)' }, { transform: 'scaleY(1)' }], { duration: 550, delay: i * 15, fill: 'backwards', easing: 'cubic-bezier(.3, 1.3, .5, 1)' }));
     $$('#split-list .meter i').forEach((el, i) => anim(el, [{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: 550, delay: 80 + i * 40, fill: 'backwards' }));
   }
+  if (currentView === 'piggy') growGoal(0);
   if (currentView === 'calendar') {
     $$('#cal-days .day.on').forEach((el, i) => anim(el, [{ transform: 'scale(.3)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], { duration: 380, delay: 60 + i * 20, fill: 'backwards', easing: SPRING }));
   }
@@ -681,6 +723,18 @@ window.addEventListener('storage', (e) => { // another tab changed something
   if (e.key === SETTINGS_KEY) { settings = loadSettings(); applySettings(); }
 });
 
+// Moves the goal's bar from where it was to where it is now.
+function growGoal(from, delay = 0) {
+  if (goalPart() === null || from === null || from === goalPart()) return;
+  $$('.goal-bar i').forEach((el) => anim(el, [{ width: `${from * 100}%` }, { width: `${goalPart() * 100}%` }], { duration: 700, delay, fill: 'backwards' }));
+}
+function celebrate(el) {
+  const at = centerOf(el);
+  burst(at, PIGGY_COLOR, 22);
+  burst(at, '#ffc94d', 16);
+  pop(el, 1.5);
+}
+
 /* ---------- Changing entries ---------- */
 // Applies a change, saves, and shows what moved: money flies into or out of the wallet, the
 // balances count, rows glide to their new place and the changed one lights up.
@@ -688,7 +742,7 @@ function changeTx(change, { tx = null, from = null } = {}) {
   const visible = (sel) => $$(sel).filter((el) => el.offsetParent !== null);
   const tops = (sel, key) => new Map(visible(sel).map((el) => [el.dataset[key], el.getBoundingClientRect().top]));
   const oldRows = tops('[data-tx]', 'tx'), oldGroups = tops('[data-group]', 'group');
-  const was = { wallet: walletBalance(), piggy: piggyBalance() };
+  const was = { wallet: walletBalance(), piggy: piggyBalance(), goal: goalPart() };
   change();
   save();
   render();
@@ -714,7 +768,13 @@ function changeTx(change, { tx = null, from = null } = {}) {
   }
 
   const now = { wallet: walletBalance(), piggy: piggyBalance() };
-  if (currentView === 'piggy') { countTo($('#piggy-balance'), was.piggy, now.piggy); return; }
+  const reached = was.goal !== null && was.goal < 1 && goalPart() === 1;
+  if (currentView === 'piggy') {
+    countTo($('#piggy-balance'), was.piggy, now.piggy);
+    growGoal(was.goal);
+    if (reached) celebrate($('#goal .tile'));
+    return;
+  }
   if (currentView !== 'home') return;
   const wallet = $('#balance'), piggy = $('#piggy-amount');
   if (!tx || (was.wallet === now.wallet && was.piggy === now.piggy)) {
@@ -726,6 +786,7 @@ function changeTx(change, { tx = null, from = null } = {}) {
   const seq = ++flightSeq;
   const l = look(tx);
   const landing = tx.dir === 'in' ? wallet : tx.cat === PIGGY ? piggy : null;
+  growGoal(was.goal, landing === piggy ? 650 : 0); // 650 ms = the flight
   if (landing !== wallet) countTo(wallet, was.wallet, now.wallet); else setNumber(wallet, was.wallet);
   if (landing !== piggy) countTo(piggy, was.piggy, now.piggy); else setNumber(piggy, was.piggy);
   const row = visible('[data-tx]').find((el) => el.dataset.tx === tx.id);
@@ -735,7 +796,7 @@ function changeTx(change, { tx = null, from = null } = {}) {
   fly(start, end, signed(effect(tx)), l.color, () => {
     if (seq !== flightSeq || currentView !== 'home') return; // a newer change owns the numbers
     if (landing === wallet) countTo(wallet, was.wallet, now.wallet);
-    if (landing === piggy) { countTo(piggy, was.piggy, now.piggy); pop($('#open-piggy .tile'), 1.35); }
+    if (landing === piggy) { countTo(piggy, was.piggy, now.piggy); if (reached) celebrate($('#open-piggy .tile')); else pop($('#open-piggy .tile'), 1.35); }
   });
 }
 let flightSeq = 0;
@@ -1008,11 +1069,13 @@ $('#tx-form').addEventListener('submit', (e) => {
   txDlg.close();
   if (navigator.vibrate) navigator.vibrate(15);
   if (currentView === 'calendar' && date.startsWith(periodPrefix())) pickedDay = date;
+  const wasPart = goalPart();
   changeTx(() => {
     if (old) state.tx[state.tx.indexOf(old)] = x;
     else state.tx.push(x);
   }, { tx: x });
-  toast(old ? t('saved') : t('added', look(x).name), () => changeTx(() => {
+  const reached = wasPart !== null && wasPart < 1 && goalPart() === 1;
+  toast(reached ? t('goalReached', state.goal.name) : old ? t('saved') : t('added', look(x).name), () => changeTx(() => {
     state.tx = old ? state.tx.map((y) => (y.id === x.id ? old : y)) : state.tx.filter((y) => y.id !== x.id);
   }));
 });
@@ -1038,6 +1101,44 @@ $('#opening-form').addEventListener('submit', (e) => {
   changeTx(() => { state.opening = { at: Math.max(Date.now(), ...state.tx.map((x) => x.at)), date: today(), wallet, piggy, set: true }; });
 });
 $('#fix-balance').addEventListener('click', openOpening);
+
+/* ---------- Savings goal ---------- */
+$('#goal').addEventListener('click', (e) => {
+  if (!e.target.closest('[data-goal]')) return;
+  const g = state.goal;
+  $('#gd-title').textContent = t(g ? 'editGoal' : 'setGoal');
+  $('#gd-name').value = g ? g.name : '';
+  $('#gd-amount').value = g ? num(g.amount) : '';
+  $('#gd-amount-label').textContent = `${t('goalAmount')} (${settings.currency})`;
+  $('#gd-date').value = g?.date || '';
+  $('#gd-delete').hidden = !g;
+  formError('#gd-error', '');
+  $('#goal-dialog').showModal();
+});
+function setGoal(goal) {
+  const from = goalPart() ?? 0;
+  state.goal = goal;
+  save();
+  render();
+  growGoal(from);
+}
+$('#goal-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const name = $('#gd-name').value.trim();
+  const amount = parseNum($('#gd-amount').value);
+  const date = $('#gd-date').value;
+  if (!name) return formError('#gd-error', t('badName'));
+  if (!amount) return formError('#gd-error', t('errAmount'));
+  if (date && date <= today() && date !== state.goal?.date) return formError('#gd-error', t('errGoalDate'));
+  $('#goal-dialog').close();
+  setGoal({ name, amount, ...(date ? { date } : {}) });
+});
+$('#gd-delete').addEventListener('click', () => {
+  const old = state.goal;
+  $('#goal-dialog').close();
+  setGoal(null);
+  toast(t('goalDeleted'), () => setGoal(old));
+});
 
 /* ---------- Jobs ---------- */
 let editingJob = null;

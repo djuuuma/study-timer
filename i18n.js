@@ -4,9 +4,13 @@ const I18N = {
   en: {
     wallet: 'Wallet', calendar: 'Calendar', stats: 'Analysis', settings: 'Settings', newEntry: 'New entry', back: 'Back',
     balance: 'Balance', cameIn: 'In', wentOut: 'Out',
-    piggy: 'Piggy bank', withWallet: (x) => `${x} together with the wallet`, putIn: 'Put in', takeOut: 'Take out',
+    piggy: 'Piggy bank', withWallet: (x) => `With the wallet ${x}`, putIn: 'Put in', takeOut: 'Take out',
     toPiggy: 'Into the piggy bank', fromPiggy: 'From the piggy bank', fromPiggyTile: 'From piggy', piggyHint: 'Put money aside here. It leaves the wallet and waits until you take it out.',
     piggyShort: (x) => `The piggy bank only has ${x}.`,
+    setGoal: 'Set a savings goal', editGoal: 'Savings goal', goalName: 'What are you saving for?', goalAmount: 'How much do you need', goalDate: 'By when (optional)',
+    goalOf: (a, b) => `${a} of ${b}`, goalLeft: (x) => `${x} to go`, goalDone: 'Goal reached!', goalReached: (n) => `Goal reached: ${n}!`,
+    perMonth: (x, d) => `About ${x} a month by ${d}`, perWeek: (x, d) => `About ${x} a week by ${d}`, goalDays: (n) => `${n} left`, goalToday: 'Due today',
+    goalLate: (d) => `The date has passed (${d})`, errGoalDate: 'Pick a date after today.', goalDeleted: 'Goal deleted',
     allEntries: 'All entries', search: 'Search', noEntries: 'Nothing here yet', noMatch: 'Nothing found', showMore: 'Show more',
     startHint: 'Tap + to add your first expense or income.',
     today: 'Today', yesterday: 'Yesterday',
@@ -47,6 +51,10 @@ const I18N = {
     piggy: 'Kasica', withWallet: (x) => `S novčanikom ${x}`, putIn: 'Stavi', takeOut: 'Uzmi',
     toPiggy: 'U kasicu', fromPiggy: 'Iz kasice', fromPiggyTile: 'Iz kasice', piggyHint: 'Ovdje ostavljaš novac sa strane. Izlazi iz novčanika i čeka dok ga ne uzmeš.',
     piggyShort: (x) => `U kasici ima samo ${x}.`,
+    setGoal: 'Postavi cilj štednje', editGoal: 'Cilj štednje', goalName: 'Za šta štediš?', goalAmount: 'Koliko ti treba', goalDate: 'Do kada (nije obavezno)',
+    goalOf: (a, b) => `${a} od ${b}`, goalLeft: (x) => `Još ${x}`, goalDone: 'Cilj dostignut!', goalReached: (n) => `Cilj dostignut: ${n}!`,
+    perMonth: (x, d) => `Oko ${x} mjesečno do ${d}`, perWeek: (x, d) => `Oko ${x} sedmično do ${d}`, goalDays: (n) => `Do roka: ${n}`, goalToday: 'Rok je danas',
+    goalLate: (d) => `Rok je prošao (${d})`, errGoalDate: 'Izaberi datum poslije današnjeg.', goalDeleted: 'Cilj obrisan',
     allEntries: 'Svi unosi', search: 'Pretraži', noEntries: 'Još nema unosa', noMatch: 'Ništa nije pronađeno', showMore: 'Prikaži još',
     startHint: 'Dodirni + za prvi trošak ili prihod.',
     today: 'Danas', yesterday: 'Jučer',
@@ -86,8 +94,8 @@ const FIRST_CATS = {
 
 // Plural nouns: English has 2 forms, Bosnian 3 (1 smjena, 2 smjene, 5 smjena).
 const NOUNS = {
-  en: { shift: ['shift', 'shifts'], entry: ['entry', 'entries'] },
-  bs: { shift: ['smjena', 'smjene', 'smjena'], entry: ['unos', 'unosa', 'unosa'] },
+  en: { shift: ['shift', 'shifts'], entry: ['entry', 'entries'], day: ['day', 'days'] },
+  bs: { shift: ['smjena', 'smjene', 'smjena'], entry: ['unos', 'unosa', 'unosa'], day: ['dan', 'dana', 'dana'] },
 };
 function plural(n, noun) {
   const f = NOUNS[settings.lang][noun];
