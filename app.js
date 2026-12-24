@@ -14,7 +14,7 @@
  *
  * Files: icons.js, i18n.js (texts), migrate.js (data from the old timer app), app.js.
  */
-const APP_VERSION = '18'; // bump on every release; must match VERSION in service-worker.js
+const APP_VERSION = '19'; // bump on every release; must match VERSION in service-worker.js
 const KEY = 'lova.v1';
 const SETTINGS_KEY = 'lova.settings';
 const DATA_VERSION = 1;
@@ -861,13 +861,18 @@ function endScrub() {
 
 /* ---------- Entry form (add and edit) ---------- */
 const txDlg = $('#tx-dialog');
-let form = null; // { id, dir, cat, amount (typed text), typed, hours }
+// piggyOnly: opened from the piggy bank (or for one of its entries). The form then only asks
+// put in or take out, because expense / income reads the wrong way round from there.
+let form = null; // { id, dir, cat, amount (typed text), typed, hours, piggyOnly }
 
 function openTx({ id = null, dir = 'out', cat: preset = null, date = today() } = {}) {
   const x = id && state.tx.find((y) => y.id === id);
   if (id && !x) return;
   form = x ? { id: x.id, dir: x.dir, cat: x.cat, amount: num(x.amount), typed: false, hours: x.hours || 0 }
     : { id: null, dir, cat: preset, amount: '', typed: true, hours: 0 };
+  form.piggyOnly = form.cat === PIGGY;
+  const names = form.piggyOnly ? { out: 'putIn', in: 'takeOut' } : { out: 'expense', in: 'income' };
+  $$('#tx-dir button').forEach((b) => { b.textContent = t(names[b.dataset.dir]); });
   $('#tx-date').max = today();
   $('#tx-date').value = x ? x.date : date;
   $('#tx-note').value = x ? x.note || '' : '';
@@ -882,37 +887,50 @@ function openTx({ id = null, dir = 'out', cat: preset = null, date = today() } =
 // What the form offers on each side. A deleted job or category shows only on its own entries.
 function txChoices() {
   const alive = (c) => !c.archived || c.id === form.cat;
-  const piggy = { id: PIGGY, name: t(form.dir === 'out' ? 'piggy' : 'fromPiggy'), icon: 'piggy', color: PIGGY_COLOR };
+  const piggy = { id: PIGGY, name: t(form.dir === 'out' ? 'piggy' : 'fromPiggyTile'), icon: 'piggy', color: PIGGY_COLOR };
   const cats = state.cats.filter((c) => c.dir === form.dir && alive(c));
   return form.dir === 'out' ? [...cats, piggy] : [...state.jobs.filter(alive).map((j) => ({ ...j, icon: 'job' })), ...cats, piggy];
 }
 
 function renderTx() {
   $$('#tx-dir button').forEach((b) => markPressed(b, b.dataset.dir === form.dir));
-  txDlg.dataset.dir = form.dir;
-  $('#tx-amount').textContent = `${form.dir === 'out' ? '−' : '+'} ${form.amount || '0'}`;
-  $('#tx-amount').classList.toggle('zero', !form.amount);
+  $('#tx-cats').hidden = form.piggyOnly;
   $('#tx-currency').textContent = settings.currency;
   $('#tx-cats').innerHTML = txChoices().map((c) => `<button type="button" class="cat${c.id === form.cat ? ' active' : ''}" data-pick="${esc(c.id)}" aria-pressed="${c.id === form.cat}" style="--c:${c.color}">
       <span class="tile">${icon(c.icon)}</span><span class="cap">${esc(c.name)}</span></button>`).join('')
     + `<button type="button" class="cat new" data-pick-new><span class="tile">${icon('plus')}</span><span class="cap">${t('newCat')}</span></button>`;
   $('#tx-hours').hidden = !(form.dir === 'in' && job(form.cat));
   $('#hours-value').textContent = form.hours ? hoursText(form.hours) : t('noHours');
-  renderTxHint();
+  renderTxAmount();
 }
-// Entries from before the opening balance are already inside it.
-function renderTxHint() {
+// The amount and everything that depends on it or on the date.
+function renderTxAmount() {
+  const plus = (form.dir === 'in') !== form.piggyOnly; // seen from the piggy bank, putting in is a plus
+  txDlg.dataset.sign = plus ? 'plus' : 'minus';
+  $('#tx-amount').textContent = `${plus ? '+' : '−'} ${form.amount || '0'}`;
+  $('#tx-amount').classList.toggle('zero', !form.amount);
+
   const old = form.id && state.tx.find((y) => y.id === form.id);
   const date = $('#tx-date').value;
-  $('#tx-hint').hidden = !(state.opening.set && date && (date < state.opening.date || (old && old.at <= state.opening.at)));
+  // Entries from before the opening balance are already inside it.
+  const early = !!date && (date < state.opening.date || (!!old && old.at <= state.opening.at));
+  $('#tx-hint').hidden = !(state.opening.set && early);
+
+  // Both balances as they will be after saving.
+  $('#tx-move').hidden = form.cat !== PIGGY;
+  $('#tx-move').dataset.dir = form.dir;
+  const was = old && counts(old) ? effect(old) : 0;
+  const now = early ? 0 : (parseNum(form.amount.replace(/[.,]$/, '')) || 0) * (form.dir === 'in' ? 1 : -1);
+  $('#move-wallet').textContent = money(walletBalance() - was + now);
+  $('#move-piggy').textContent = money(piggyBalance() + (old && old.cat === PIGGY ? was : 0) - now);
 }
-$('#tx-date').addEventListener('change', renderTxHint);
+$('#tx-date').addEventListener('change', renderTxAmount);
 
 $('#tx-dir').addEventListener('click', (e) => {
   const b = e.target.closest('[data-dir]');
   if (!b || b.dataset.dir === form.dir) return;
   form.dir = b.dataset.dir;
-  if (form.cat !== PIGGY) form.cat = null;
+  if (!form.piggyOnly) form.cat = null;
   formError('#tx-error', '');
   renderTx();
   slideIn($('#tx-cats'), form.dir === 'in' ? 1 : -1);
@@ -955,8 +973,7 @@ function pressKey(k) {
   form.amount = a;
   form.typed = true;
   formError('#tx-error', '');
-  $('#tx-amount').textContent = `${form.dir === 'out' ? '−' : '+'} ${a || '0'}`;
-  $('#tx-amount').classList.toggle('zero', !a);
+  renderTxAmount();
   pop($('#tx-amount'), .96);
 }
 $('#keypad').addEventListener('click', (e) => {
