@@ -13,7 +13,7 @@
  * Duration = (end ?? now) - start - paused time, so the timer stays correct across
  * reloads, closed tabs, locked phones and restarts.
  */
-const APP_VERSION = '16'; // bump on every release; must match VERSION in service-worker.js
+const APP_VERSION = '17'; // bump on every release; must match VERSION in service-worker.js
 const KEY = 'session-timer.v1';
 
 // Hourly "Still studying?" reminders (see worker/). Locally the app talks to `wrangler dev`.
@@ -25,11 +25,12 @@ const HOUR_MS = 3600000;
 const SETTINGS_KEY = 'session-timer.settings';
 const COLORS = ['#4f8cff', '#22c55e', '#f59e0b', '#a855f7', '#14b8a6', '#ec4899', '#ef4444'];
 const DEFAULT_SUBJECTS = ['OE', 'TP', 'OBP', 'LAG']; // preloaded for "Learning"
-const DATA_VERSION = 4;
-// Shift log: hours and amount are the defaults for one whole shift (not per hour).
+const DATA_VERSION = 5;
+// Shift log: hours and amount are the defaults for one whole shift (not per hour). 0 hours = not tracked.
 const DEFAULT_JOBS = [
   { name: 'TC Arena', hours: 8, amount: 60, color: '#2f6bea' },
   { name: 'FEF', hours: 2, amount: 50, color: '#c2570c' },
+  { name: 'Maja', hours: 0, amount: 100, color: '#00826a' },
 ];
 // In this order they stay distinct for color-blind eyes, on the light and the dark card, and
 // carry white text (contrast 4.5+). Keep the order; new jobs take the next free one.
@@ -416,6 +417,16 @@ function normalize(s) {
       const name = j.name.trim().toLowerCase();
       if (!real.has(name) && (timers.has(name) || /^work(ing)?$/.test(name))) j.archived = true;
     });
+  }
+  // v4 -> v5: add the job "Maja" and, once, its shift from before the button existed.
+  if ((s.version || 1) < 5) {
+    const d = DEFAULT_JOBS.find((j) => j.name === 'Maja');
+    let maja = s.jobs.find((j) => j.name.trim().toLowerCase() === 'maja');
+    if (!maja) s.jobs.push(maja = { id: uid(), ...d, color: nextJobColor(s.jobs) });
+    const date = '2026-12-20';
+    if (!s.shifts.some((x) => x.jobId === maja.id && x.date === date)) {
+      s.shifts.push({ id: uid(), jobId: maja.id, date, hours: d.hours, amount: d.amount });
+    }
   }
   if (!ids.has(s.selectedId)) s.selectedId = s.activities[0].id;
   s.version = DATA_VERSION;
@@ -921,6 +932,7 @@ const monthKey = (y, m) => `${y}-${pad(m + 1)}`;
 const thisMonth = () => { const d = new Date(); return { y: d.getFullYear(), m: d.getMonth() }; };
 const num = (n) => { const x = String(Math.round(n * 100) / 100); return settings.lang === 'bs' ? x.replace('.', ',') : x; };
 const hoursText = (n) => `${num(n)}h`;
+const withHours = (hours, ...rest) => [...rest, hours ? hoursText(hours) : ''].filter(Boolean).join(' · '); // leaves out 0h
 const shiftMoney = (n) => money(n).replace(/[.,]00(?=$| )/, ''); // 60 KM rather than 60.00 KM
 
 function monthName(m) {
@@ -946,7 +958,7 @@ function renderShifts() {
   const jobs = activeJobs();
   $('#shift-buttons').innerHTML = jobs.length ? jobs.map((j) => `<button class="shift-btn" data-add-shift="${j.id}" style="--c:${j.color}">
       <span class="plus" aria-hidden="true">${ICONS.plus}</span>
-      <span class="name">${esc(j.name)}</span><span class="rate">${hoursText(j.hours)} · ${shiftMoney(j.amount)}</span>
+      <span class="name">${esc(j.name)}</span><span class="rate">${j.hours ? `${hoursText(j.hours)} · ` : ''}${shiftMoney(j.amount)}</span>
     </button>`).join('') : `<p class="hint">${t('noJobs')}</p>`;
   $('#new-shift').hidden = !jobs.length;
 
@@ -976,7 +988,7 @@ function renderShifts() {
 // The big number and the line under it.
 function setHero(total, note = null) {
   $('#shift-total').textContent = shiftMoney(total.amount);
-  $('#shift-note').textContent = note || (total.count ? `${plural(total.count, 'shift')} · ${hoursText(total.hours)}` : t('noShifts'));
+  $('#shift-note').textContent = note || (total.count ? withHours(total.hours, plural(total.count, 'shift')) : t('noShifts'));
 }
 
 /* Month: how the earnings add up day by day, one layer per job. */
@@ -1038,7 +1050,7 @@ function renderPickedMonth(y, cur, list) {
   const m = pickedMonth(y, cur, list);
   const r = shiftTotals(shiftsIn(monthKey(y, m)));
   $('#shift-list').innerHTML = `<li><button class="item" data-open-month="${m}">
-    <span class="main"><span class="title">${monthName(m)}</span><span class="sub">${r.count ? `${plural(r.count, 'shift')} · ${hoursText(r.hours)}` : t('noShifts')}</span></span>
+    <span class="main"><span class="title">${monthName(m)}</span><span class="sub">${r.count ? withHours(r.hours, plural(r.count, 'shift')) : t('noShifts')}</span></span>
     <span class="dur">${r.count ? shiftMoney(r.amount) : ''}</span><span class="chev">${ICONS.chevron}</span></button></li>`;
 }
 
@@ -1074,7 +1086,7 @@ function renderCalendar(y, m, list) {
     const j = job(s.jobId);
     return `<li><button class="item" data-shift="${s.id}" style="--c:${j.color}">
       <span class="dot"></span>
-      <span class="main"><span class="title">${esc(j.name)}</span><span class="sub">${shiftPick ? '' : `${dayLabel(keyToDate(s.date))} · `}${hoursText(s.hours)}</span></span>
+      <span class="main"><span class="title">${esc(j.name)}</span><span class="sub">${withHours(s.hours, shiftPick ? '' : dayLabel(keyToDate(s.date)))}</span></span>
       <span class="dur">${shiftMoney(s.amount)}</span></button></li>`;
   }).join('');
 }
@@ -1082,7 +1094,7 @@ function renderCalendar(y, m, list) {
 function renderJobs() {
   $('#job-list').innerHTML = activeJobs().map((j) => `<li><button class="item" data-job="${j.id}" style="--c:${j.color}">
     <span class="dot"></span>
-    <span class="main"><span class="title">${esc(j.name)}</span><span class="sub">${hoursText(j.hours)} · ${shiftMoney(j.amount)}</span></span>
+    <span class="main"><span class="title">${esc(j.name)}</span><span class="sub">${j.hours ? `${hoursText(j.hours)} · ` : ''}${shiftMoney(j.amount)}</span></span>
     <span class="chev">${ICONS.chevron}</span></button></li>`).join('');
 }
 
@@ -1613,7 +1625,7 @@ $('#job-form').addEventListener('submit', (e) => {
   const hours = parseNum($('#jd-hours').value);
   const amount = parseNum($('#jd-amount').value);
   if (!name) return formError('#jd-error', t('badName'));
-  if (!hours || hours > 24) return formError('#jd-error', t('badHours'));
+  if (hours === null || hours > 24) return formError('#jd-error', t('badHours'));
   if (amount === null) return formError('#jd-error', t('badShiftAmount'));
   const j = editingJob && job(editingJob);
   if (j) Object.assign(j, { name, hours, amount });

@@ -340,6 +340,7 @@ dialog .row { margin-top: 8px; }
   background: linear-gradient(155deg, var(--c), color-mix(in srgb, var(--c) 72%, #000));
   box-shadow: 0 14px 26px -16px var(--c), inset 0 1px 0 rgba(255, 255, 255, .22);
 }
+.shift-btn:last-child:nth-child(odd) { grid-column: 1 / -1; min-height: 76px; } /* an odd one fills its row */
 .shift-btn:active { transform: scale(.93); }
 .shift-btn .plus {
   position: absolute; top: 12px; right: 12px; width: 32px; height: 32px; border-radius: 50%;
