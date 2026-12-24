@@ -1,21 +1,23 @@
 <!doctype html>
-<html lang="bs">
+<html lang="bs" data-theme="light">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0b0f0e">
+  <meta name="theme-color" content="#f3f6f4">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <!-- "default": dark clock and battery. "black-translucent" makes them white, unreadable on the light look. -->
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Lova">
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="icons/lova-180.png">
   <link rel="icon" href="icons/lova-192.png">
   <script>
-    // Apply the saved light/dark choice before the page paints (no flash).
+    // Light unless something else was chosen. Runs before the page paints (no flash).
     try {
       var st = JSON.parse(localStorage.getItem('lova.settings') || localStorage.getItem('session-timer.settings') || '{}');
-      if (st.theme === 'light' || st.theme === 'dark') document.documentElement.dataset.theme = st.theme;
+      if (st.theme === 'dark') document.documentElement.dataset.theme = 'dark';
+      if (st.theme === 'system' && st.rev) delete document.documentElement.dataset.theme;
     } catch (e) {}
   </script>
   <link rel="stylesheet" href="style.css">
