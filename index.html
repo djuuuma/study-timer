@@ -211,13 +211,18 @@
       <div class="row tx-head">
         <button type="button" class="btn round-btn" data-close data-i18n-aria="close" data-icon-ui="close"></button>
         <div id="tx-dir" class="seg full" role="group" data-i18n-aria="view">
-          <button type="button" data-dir="out" data-i18n="expense"></button>
-          <button type="button" data-dir="in" data-i18n="income"></button>
+          <button type="button" data-dir="out"></button>
+          <button type="button" data-dir="in"></button>
         </div>
         <button type="button" id="tx-delete" class="btn round-btn danger" data-i18n-aria="delete" data-icon-ui="trash"></button>
       </div>
       <div class="amount"><output id="tx-amount" aria-live="polite"></output><span id="tx-currency"></span></div>
       <div id="tx-cats" class="cats"></div>
+      <div id="tx-move" class="move">
+        <span><small data-i18n="wallet"></small><strong id="move-wallet"></strong></span>
+        <span class="arrow" data-icon-ui="next"></span>
+        <span><small data-i18n="piggy"></small><strong id="move-piggy"></strong></span>
+      </div>
       <div id="tx-hours" class="stepper">
         <button type="button" class="btn round-btn" data-hours="-0.5" data-i18n-aria="less" data-icon-ui="minus"></button>
         <strong id="hours-value" aria-live="polite"></strong>
