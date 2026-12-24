@@ -41,6 +41,7 @@
         <span class="main"><span class="title" data-i18n="piggy"></span><span id="piggy-total" class="sub"></span></span>
         <strong id="piggy-amount"></strong>
         <span class="chev" data-icon-ui="next"></span>
+        <span id="home-goal" class="home-goal" hidden></span>
       </button>
       <div id="quick" class="quick"></div>
       <div id="home-list"></div>
@@ -74,6 +75,7 @@
           <button id="piggy-take" data-i18n="takeOut"></button>
         </div>
       </div>
+      <div id="goal"></div>
       <div id="piggy-list"></div>
     </section>
 
@@ -256,6 +258,23 @@
       <div class="row">
         <span class="spacer"></span>
         <button type="button" class="btn" data-close data-i18n="later"></button>
+        <button class="btn primary" data-i18n="save"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Savings goal -->
+  <dialog id="goal-dialog">
+    <form id="goal-form" novalidate>
+      <h2 id="gd-title"></h2>
+      <label><span data-i18n="goalName"></span> <input id="gd-name" maxlength="30" autocomplete="off"></label>
+      <label><span id="gd-amount-label"></span> <input id="gd-amount" inputmode="decimal" autocomplete="off"></label>
+      <label><span data-i18n="goalDate"></span> <input id="gd-date" type="date"></label>
+      <p id="gd-error" class="error" role="alert" hidden></p>
+      <div class="row">
+        <button type="button" id="gd-delete" class="btn danger" data-i18n="delete"></button>
+        <span class="spacer"></span>
+        <button type="button" class="btn" data-close data-i18n="cancel"></button>
         <button class="btn primary" data-i18n="save"></button>
       </div>
     </form>
