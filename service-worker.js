@@ -4,11 +4,11 @@
 // browser to keep for 10 minutes. Falls back to the cached copy when offline.
 //
 // Bump VERSION on every release; it must match APP_VERSION in app.js.
-const VERSION = '21';
+const VERSION = '22';
 const CACHE = `lova-v${VERSION}`;
 const ASSETS = [
   './', 'index.html', 'style.css', 'icons.js', 'i18n.js', 'migrate.js', 'app.js', 'manifest.json',
-  'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
+  'icons/lova-180.png', 'icons/lova-192.png', 'icons/lova-512.png',
 ];
 
 self.addEventListener('install', (e) => {

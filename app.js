@@ -15,7 +15,7 @@
  *
  * Files: icons.js, i18n.js (texts), migrate.js (data from the old timer app), app.js.
  */
-const APP_VERSION = '21'; // bump on every release; must match VERSION in service-worker.js
+const APP_VERSION = '22'; // bump on every release; must match VERSION in service-worker.js
 const KEY = 'lova.v1';
 const SETTINGS_KEY = 'lova.settings';
 const DATA_VERSION = 1;
