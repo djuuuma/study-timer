@@ -13,7 +13,7 @@
  * Duration = (end ?? now) - start - paused time, so the timer stays correct across
  * reloads, closed tabs, locked phones and restarts.
  */
-const APP_VERSION = '15'; // bump on every release; must match VERSION in service-worker.js
+const APP_VERSION = '16'; // bump on every release; must match VERSION in service-worker.js
 const KEY = 'session-timer.v1';
 
 // Hourly "Still studying?" reminders (see worker/). Locally the app talks to `wrangler dev`.
@@ -25,12 +25,16 @@ const HOUR_MS = 3600000;
 const SETTINGS_KEY = 'session-timer.settings';
 const COLORS = ['#4f8cff', '#22c55e', '#f59e0b', '#a855f7', '#14b8a6', '#ec4899', '#ef4444'];
 const DEFAULT_SUBJECTS = ['OE', 'TP', 'OBP', 'LAG']; // preloaded for "Learning"
-const DATA_VERSION = 3;
+const DATA_VERSION = 4;
 // Shift log: hours and amount are the defaults for one whole shift (not per hour).
 const DEFAULT_JOBS = [
-  { name: 'TC Arena', hours: 8, amount: 60, color: '#4f8cff' },
-  { name: 'FEF', hours: 2, amount: 50, color: '#22c55e' },
+  { name: 'TC Arena', hours: 8, amount: 60, color: '#2f6bea' },
+  { name: 'FEF', hours: 2, amount: 50, color: '#c2570c' },
 ];
+// In this order they stay distinct for color-blind eyes, on the light and the dark card, and
+// carry white text (contrast 4.5+). Keep the order; new jobs take the next free one.
+const JOB_COLORS = ['#2f6bea', '#c2570c', '#00826a', '#7a55dc', '#c2367a'];
+const nextJobColor = (jobs) => JOB_COLORS.find((c) => !jobs.some((j) => j.color === c)) || JOB_COLORS[jobs.length % JOB_COLORS.length];
 const DEFAULT_STREAKS = [
   { name: 'No junk food', color: '#22c55e' },
   { name: 'No smoking', color: '#14b8a6' },
@@ -75,9 +79,10 @@ function saveSettings() {
 /* ---------- Translations ---------- */
 const I18N = {
   en: {
-    shifts: 'Shifts', hours: 'Hours', earned: 'Earned', month: 'Month', year: 'Year', view: 'View',
-    prev: 'Previous', next: 'Next', jobs: 'Jobs', byJob: 'By job', byMonth: 'By month', date: 'Date',
-    shiftsInMonth: 'Shifts this month', noShifts: 'No shifts in this month.', noJobs: 'Add a job in Manage first.',
+    shifts: 'Shifts', hours: 'Hours', month: 'Month', year: 'Year', view: 'View',
+    prev: 'Previous', next: 'Next', jobs: 'Jobs', date: 'Date',
+    latestShifts: 'Latest shifts', noShifts: 'No shifts yet', calendarHint: 'Tap a day to see its shifts. Tap an empty day to add one.',
+    chartMonth: (x) => `Earnings through the month, ${x} in total`, noJobs: 'Add a job in Manage first.',
     addShift: 'Add shift', editShift: 'Edit shift', shiftAdded: (x) => `Added: ${x}, today`, undo: 'Undo',
     deleteShiftQ: 'Delete this shift?', addJob: 'Add job', addJobBtn: '+ Add job', editJob: 'Edit job', name: 'Name',
     hoursPerShift: 'Hours per shift', amountPerShift: 'Amount per shift',
@@ -145,9 +150,10 @@ const I18N = {
     whenStopped: 'When did you stop?', stopNow: 'Just now', minAgo: (n) => `${n} min ago`, hourAgo: '1 hour ago',
   },
   bs: {
-    shifts: 'Smjene', hours: 'Sati', earned: 'Zarada', month: 'Mjesec', year: 'Godina', view: 'Prikaz',
-    prev: 'Prethodno', next: 'Sljedeće', jobs: 'Poslovi', byJob: 'Po poslu', byMonth: 'Po mjesecima', date: 'Datum',
-    shiftsInMonth: 'Smjene u mjesecu', noShifts: 'Nema smjena u ovom mjesecu.', noJobs: 'Prvo dodaj posao u Upravljanju.',
+    shifts: 'Smjene', hours: 'Sati', month: 'Mjesec', year: 'Godina', view: 'Prikaz',
+    prev: 'Prethodno', next: 'Sljedeće', jobs: 'Poslovi', date: 'Datum',
+    latestShifts: 'Zadnje smjene', noShifts: 'Nema smjena', calendarHint: 'Dodirni dan da vidiš smjene. Prazan dan dodaje novu.',
+    chartMonth: (x) => `Zarada kroz mjesec, ukupno ${x}`, noJobs: 'Prvo dodaj posao u Upravljanju.',
     addShift: 'Dodaj smjenu', editShift: 'Uredi smjenu', shiftAdded: (x) => `Dodano: ${x}, danas`, undo: 'Poništi',
     deleteShiftQ: 'Obrisati ovu smjenu?', addJob: 'Dodaj posao', addJobBtn: '+ Dodaj posao', editJob: 'Uredi posao', name: 'Naziv',
     hoursPerShift: 'Sati po smjeni', amountPerShift: 'Iznos po smjeni',
@@ -344,7 +350,7 @@ function moveEarningsToShifts(s) {
     let j = s.jobs.find((x) => x.name.trim().toLowerCase() === name.trim().toLowerCase());
     if (!hours && j && j.amount === e.amount) hours = j.hours;
     if (!j) {
-      j = { id: uid(), name, hours, amount: e.amount, color: COLORS[(s.jobs.length * 2) % COLORS.length] };
+      j = { id: uid(), name, hours, amount: e.amount, color: nextJobColor(s.jobs) };
       s.jobs.push(j);
     }
     s.shifts.push({ id, jobId: j.id, date: dateKey(new Date(e.at)), hours, amount: e.amount });
@@ -368,7 +374,7 @@ function normalize(s) {
   if (!Array.isArray(s.shifts)) s.shifts = [];
   const okNum = (n) => Number.isFinite(n) && n >= 0;
   s.jobs = s.jobs.filter((j) => j && j.id && typeof j.name === 'string' && okNum(j.hours) && okNum(j.amount));
-  s.jobs.forEach((j, i) => { if (!COLORS.includes(j.color)) j.color = COLORS[i % COLORS.length]; });
+  s.jobs.forEach((j, i) => { if (!JOB_COLORS.includes(j.color)) j.color = JOB_COLORS[i % JOB_COLORS.length]; });
   const jobIds = new Set(s.jobs.map((j) => j.id));
   s.shifts = s.shifts.filter((x) => x && x.id && jobIds.has(x.jobId) && /^\d{4}-\d{2}-\d{2}$/.test(x.date)
     && okNum(x.hours) && okNum(x.amount));
@@ -401,6 +407,16 @@ function normalize(s) {
     if (!x.subjectId || !a.subjects.some((sb) => sb.id === x.subjectId)) x.subjectId = null;
   });
   moveEarningsToShifts(s);
+  // v3 -> v4: timer earnings without a subject became a job named after the timer ("Working"),
+  // which also got its own button. Remove that button; its shifts stay in the totals.
+  if ((s.version || 1) < 4) {
+    const timers = new Set(s.activities.map((a) => a.name.trim().toLowerCase()));
+    const real = new Set(DEFAULT_JOBS.map((j) => j.name.toLowerCase()));
+    s.jobs.forEach((j) => {
+      const name = j.name.trim().toLowerCase();
+      if (!real.has(name) && (timers.has(name) || /^work(ing)?$/.test(name))) j.archived = true;
+    });
+  }
   if (!ids.has(s.selectedId)) s.selectedId = s.activities[0].id;
   s.version = DATA_VERSION;
   return s;
@@ -488,7 +504,8 @@ const subjectOf = (s) => {
 };
 
 function money(x) {
-  const n = x.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  let n = x.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (settings.lang === 'bs') n = n.replace(/[.,]/g, (c) => (c === ',' ? '.' : ',')); // 1.020,50
   return settings.currency === 'KM' ? `${n} KM` : `${settings.currency}${n}`;
 }
 function pausedMs(s) {
@@ -694,6 +711,7 @@ const svg = (body, fill = false) =>
 const ICONS = {
   stopwatch: svg('<circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.5 2M9.5 2.5h5M12 2.5V6"/>'),
   flame: svg('<path d="M12 3c.8 2.8 4.5 5 4.5 9.5a4.5 4.5 0 0 1-9 0c0-2.2 1.2-3.7 2.2-4.7.3 1.5 1 2.3 1.8 2.7 0-2.8-.9-5 .5-7.5z"/>'),
+  plus: svg('<path d="M12 5v14M5 12h14"/>'),
   chevron: svg('<path d="M9 5l7 7-7 7"/>'),
   play: svg('<path d="M8 5.2v13.6a1 1 0 0 0 1.5.9l10.6-6.8a1 1 0 0 0 0-1.7L9.5 4.3A1 1 0 0 0 8 5.2z"/>', true),
   pause: svg('<rect x="6" y="5" width="4.2" height="14" rx="1.2"/><rect x="13.8" y="5" width="4.2" height="14" rx="1.2"/>', true),
@@ -893,6 +911,7 @@ function renderHistory() {
  */
 let shiftMode = 'month';  // 'month' | 'year'
 let shiftPeriod = null;   // { y, m }; null = the current month, so it follows the calendar
+let shiftPick = null;     // tapped day ('YYYY-MM-DD') in the month view, or month (0-11) in the year view
 
 const job = (id) => state.jobs.find((j) => j.id === id);
 const activeJobs = () => state.jobs.filter((j) => !j.archived);
@@ -902,7 +921,7 @@ const monthKey = (y, m) => `${y}-${pad(m + 1)}`;
 const thisMonth = () => { const d = new Date(); return { y: d.getFullYear(), m: d.getMonth() }; };
 const num = (n) => { const x = String(Math.round(n * 100) / 100); return settings.lang === 'bs' ? x.replace('.', ',') : x; };
 const hoursText = (n) => `${num(n)}h`;
-const shiftMoney = (n) => money(n).replace(/\.00(?=$| )/, ''); // 60 KM rather than 60.00 KM
+const shiftMoney = (n) => money(n).replace(/[.,]00(?=$| )/, ''); // 60 KM rather than 60.00 KM
 
 function monthName(m) {
   return settings.lang === 'bs' ? cap(BS_DATES.months[m])
@@ -926,9 +945,10 @@ function shiftPrefix() {
 function renderShifts() {
   const jobs = activeJobs();
   $('#shift-buttons').innerHTML = jobs.length ? jobs.map((j) => `<button class="shift-btn" data-add-shift="${j.id}" style="--c:${j.color}">
-      <span class="name">+ ${esc(j.name)}</span><span class="rate">${hoursText(j.hours)} · ${shiftMoney(j.amount)}</span>
+      <span class="plus" aria-hidden="true">${ICONS.plus}</span>
+      <span class="name">${esc(j.name)}</span><span class="rate">${hoursText(j.hours)} · ${shiftMoney(j.amount)}</span>
     </button>`).join('') : `<p class="hint">${t('noJobs')}</p>`;
-  $('#new-shift').hidden = !state.jobs.length;
+  $('#new-shift').hidden = !jobs.length;
 
   const cur = thisMonth();
   const { y, m } = shiftPeriod || cur;
@@ -941,41 +961,122 @@ function renderShifts() {
   $('#shift-next').disabled = yearly ? y >= cur.y : monthKey(y, m) >= monthKey(cur.y, cur.m);
 
   const list = shiftsIn(shiftPrefix());
-  const total = shiftTotals(list);
-  $('#shift-stats').innerHTML = statTiles([
-    [t('earned'), shiftMoney(total.amount)], [t('hours'), hoursText(total.hours)], [t('shifts'), total.count],
-  ]);
+  setHero(shiftTotals(list));
+  // Only jobs with shifts here, always in the same order, so a job keeps its place and color.
+  const used = state.jobs.filter((j) => list.some((s) => s.jobId === j.id));
+  $('#shift-chart').innerHTML = !list.length ? '' : yearly ? yearChart(y, cur, used) : monthChart(y, m, list, used);
+  $('#shift-legend').innerHTML = used.map((j) => `<li style="--c:${j.color}"><span class="swatch"></span><span class="who">${esc(j.name)}</span>
+    <strong>${shiftMoney(shiftTotals(list.filter((s) => s.jobId === j.id)).amount)}</strong></li>`).join('');
 
-  const rows = state.jobs.map((j) => ({ j, r: shiftTotals(list.filter((s) => s.jobId === j.id)) })).filter((x) => x.r.count);
-  $('#shift-jobs-title').hidden = !rows.length;
-  $('#shift-jobs').innerHTML = rows.map(({ j, r }) => `<li><div class="item static" style="--c:${j.color}">
-    <span class="dot"></span>
-    <span class="main"><span class="title">${esc(j.name)}</span><span class="sub">${plural(r.count, 'shift')} · ${hoursText(r.hours)}</span></span>
-    <span class="dur">${shiftMoney(r.amount)}</span></div></li>`).join('');
-
-  $('#shift-list-title').textContent = yearly ? t('byMonth') : t('shiftsInMonth');
-  $('#shift-list').innerHTML = yearly ? yearRows(y, cur) : monthRows(list);
+  $('#shift-calendar').hidden = yearly;
+  if (yearly) renderPickedMonth(y, cur, list);
+  else renderCalendar(y, m, list);
 }
 
-function monthRows(list) {
-  if (!list.length) return `<li><p class="empty">${t('noShifts')}</p></li>`;
-  // Newest day first; within a day, the last one added first.
-  return [...list].reverse().sort((a, b) => b.date.localeCompare(a.date)).map((s) => {
+// The big number and the line under it.
+function setHero(total, note = null) {
+  $('#shift-total').textContent = shiftMoney(total.amount);
+  $('#shift-note').textContent = note || (total.count ? `${plural(total.count, 'shift')} · ${hoursText(total.hours)}` : t('noShifts'));
+}
+
+/* Month: how the earnings add up day by day, one layer per job. */
+function monthChart(y, m, list, used) {
+  const days = new Date(y, m + 1, 0).getDate();
+  const isNow = monthKey(y, m) === dateKey(new Date()).slice(0, 7);
+  const last = isNow ? new Date().getDate() : days;
+  const max = Math.max(1, shiftTotals(list).amount);
+  const H = 100;
+  const px = (d) => (d / days) * 300;
+  const py = (v) => H - (v / max) * (H - 6);
+  let base = Array(last + 1).fill(0); // top of the layers drawn so far, per day
+  const layers = used.map((j) => {
+    let sum = 0;
+    const top = base.map((b, d) => {
+      const key = `${monthKey(y, m)}-${pad(d)}`;
+      sum += list.reduce((n, s) => n + (s.jobId === j.id && s.date === key ? s.amount : 0), 0);
+      return b + sum;
+    });
+    const line = top.map((v, d) => `${px(d).toFixed(1)},${py(v).toFixed(1)}`);
+    const floor = base.map((v, d) => `${px(d).toFixed(1)},${py(v).toFixed(1)}`).reverse();
+    base = top;
+    return `<polygon points="${line.concat(floor).join(' ')}" fill="${j.color}" fill-opacity=".2"/>
+      <polyline points="${line.join(' ')}" fill="none" stroke="${j.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
+  });
+  const dot = used[used.length - 1].color;
+  return `<div class="area" data-days="${days}" data-last="${last}" role="img" aria-label="${t('chartMonth', shiftMoney(shiftTotals(list).amount))}">
+      <svg viewBox="0 0 300 ${H}" preserveAspectRatio="none" aria-hidden="true">${layers.join('')}</svg>
+      <span class="cursor" hidden></span>
+      <span class="end" style="left:${(last / days) * 100}%;top:${py(max)}%;--c:${dot}"></span>
+    </div>
+    <div class="x-days" aria-hidden="true">${[1, 10, 20, days].map((d) => `<span style="left:${(d / days) * 100}%">${d}</span>`).join('')}</div>`;
+}
+
+/* Year: one column per month, stacked by job. */
+function yearChart(y, cur, used) {
+  const months = Array.from({ length: 12 }, (_, m) => shiftsIn(monthKey(y, m)));
+  const max = Math.max(1, ...months.map((l) => shiftTotals(l).amount));
+  const picked = pickedMonth(y, cur, shiftsIn(String(y)));
+  return `<div class="columns">${months.map((l, m) => {
+    const r = shiftTotals(l);
+    const parts = used.map((j) => [j.color, shiftTotals(l.filter((s) => s.jobId === j.id)).amount]).filter((x) => x[1]);
+    return `<button data-month="${m}" class="${m === picked ? 'picked' : ''}" aria-pressed="${m === picked}" ${monthKey(y, m) > monthKey(cur.y, cur.m) ? 'disabled' : ''}
+        aria-label="${monthName(m)}: ${shiftMoney(r.amount)}, ${plural(r.count, 'shift')}">
+      <span class="track"><span class="col" style="height:${(r.amount / max) * 100}%">${parts.map(([c, v]) => `<i style="flex-grow:${v};background:${c}"></i>`).join('')}</span></span>
+      <span class="x">${monthName(m)[0]}</span></button>`;
+  }).join('')}</div>`;
+}
+
+// The tapped month; before any tap the newest one with shifts.
+function pickedMonth(y, cur, list) {
+  if (shiftPick !== null) return shiftPick;
+  return list.length ? Math.max(...list.map((s) => Number(s.date.slice(5, 7)) - 1)) : y === cur.y ? cur.m : 11;
+}
+
+function renderPickedMonth(y, cur, list) {
+  $('#shift-list-title').hidden = true;
+  if (!list.length) { $('#shift-list').innerHTML = ''; return; }
+  const m = pickedMonth(y, cur, list);
+  const r = shiftTotals(shiftsIn(monthKey(y, m)));
+  $('#shift-list').innerHTML = `<li><button class="item" data-open-month="${m}">
+    <span class="main"><span class="title">${monthName(m)}</span><span class="sub">${r.count ? `${plural(r.count, 'shift')} · ${hoursText(r.hours)}` : t('noShifts')}</span></span>
+    <span class="dur">${r.count ? shiftMoney(r.amount) : ''}</span><span class="chev">${ICONS.chevron}</span></button></li>`;
+}
+
+/* The month as a calendar: worked days are filled with the color of the job. */
+function renderCalendar(y, m, list) {
+  const today = dateKey(new Date());
+  const byDay = new Map();
+  for (const s of list) byDay.set(s.date, [...(byDay.get(s.date) || []), s]);
+  if (!byDay.has(shiftPick)) shiftPick = null;
+
+  const names = settings.lang === 'bs' ? ['N', 'P', 'U', 'S', 'Č', 'P', 'S'] : ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+  const lead = (new Date(y, m, 1).getDay() - settings.weekStart + 7) % 7;
+  const days = new Date(y, m + 1, 0).getDate();
+  let html = names.map((_, i) => `<span class="wd" aria-hidden="true">${names[(i + settings.weekStart) % 7]}</span>`).join('') + '<span></span>'.repeat(lead);
+  for (let d = 1; d <= days; d++) {
+    const key = `${monthKey(y, m)}-${pad(d)}`;
+    const on = byDay.get(key) || [];
+    const colors = [...new Set(on.map((s) => job(s.jobId).color))];
+    // Two jobs on one day: the cell is split between their colors.
+    const fill = colors.map((c, i) => `${c} ${(i / colors.length) * 100}% ${((i + 1) / colors.length) * 100}%`).join(', ');
+    const cls = ['day', on.length && 'on', key === today && 'today', key === shiftPick && 'picked'].filter(Boolean).join(' ');
+    const label = `${shortDayFmt.format(keyToDate(key))}: ${on.map((s) => `${job(s.jobId).name} ${shiftMoney(s.amount)}`).join(', ') || t('noShifts')}`;
+    html += `<button class="${cls}" data-day="${key}" aria-label="${esc(label)}" ${key > today ? 'disabled' : ''}${on.length ? ` style="background:linear-gradient(135deg, ${fill})"` : ''}>${d}${on.length > colors.length ? `<b>${on.length}</b>` : ''}</button>`;
+  }
+  $('#shift-days').innerHTML = html;
+
+  // Under it: the tapped day, or the last three shifts.
+  const rows = shiftPick ? byDay.get(shiftPick)
+    : [...list].reverse().sort((a, b) => b.date.localeCompare(a.date)).slice(0, 3); // newest day first, then last added
+  $('#shift-list-title').hidden = !rows.length;
+  $('#shift-list-title').textContent = shiftPick ? dayLabel(keyToDate(shiftPick)) : t('latestShifts');
+  $('#shift-list').innerHTML = rows.map((s) => {
     const j = job(s.jobId);
     return `<li><button class="item" data-shift="${s.id}" style="--c:${j.color}">
       <span class="dot"></span>
-      <span class="main"><span class="title">${dayLabel(keyToDate(s.date))}</span><span class="sub">${esc(j.name)} · ${hoursText(s.hours)}</span></span>
+      <span class="main"><span class="title">${esc(j.name)}</span><span class="sub">${shiftPick ? '' : `${dayLabel(keyToDate(s.date))} · `}${hoursText(s.hours)}</span></span>
       <span class="dur">${shiftMoney(s.amount)}</span></button></li>`;
   }).join('');
-}
-
-function yearRows(y, cur) {
-  const months = Array.from({ length: 12 }, (_, m) => shiftTotals(shiftsIn(monthKey(y, m))));
-  const max = Math.max(1, ...months.map((r) => r.amount));
-  return months.map((r, m) => `<li><button class="item subject-row" data-month="${m}" ${monthKey(y, m) > monthKey(cur.y, cur.m) ? 'disabled' : ''} style="--c:var(--accent)">
-    <span class="bar" style="width:${(r.amount / max) * 100}%"></span>
-    <span class="main"><span class="title">${monthName(m)}</span><span class="sub">${r.count ? `${plural(r.count, 'shift')} · ${hoursText(r.hours)}` : '–'}</span></span>
-    <span class="dur">${r.count ? shiftMoney(r.amount) : ''}</span></button></li>`).join('');
 }
 
 function renderJobs() {
@@ -1055,13 +1156,14 @@ function render() {
 function show(view) {
   const dir = Math.sign(VIEWS.indexOf(view) - VIEWS.indexOf(currentView));
   currentView = view;
-  if (view === 'shifts') { shiftPeriod = null; shiftMode = 'month'; } // always open on the current month
+  if (view === 'shifts') { shiftPeriod = null; shiftMode = 'month'; shiftPick = null; } // always open on the current month
   for (const v of VIEWS) $(`#view-${v}`).hidden = v !== view;
   const tab = view === 'timer' ? 'home' : view;
   document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('active', b.dataset.view === tab));
   window.scrollTo(0, 0);
   render();
   if (dir) slideIn($(`#view-${view}`), dir);
+  if (view === 'shifts') growChart();
 }
 
 function openTimer(id) {
@@ -1254,11 +1356,13 @@ function toast(text, onUndo) {
 // Applies a change to the shifts, saves, and shows what moved: totals count up or down, rows
 // glide to their new place and the changed shift lights up. With `from` (a point) and `color`,
 // the pay also flies from there into the total.
+let flightSeq = 0;
 function changeShifts(change, { shift = null, from = null, color = null } = {}) {
   const rowsOf = () => [...document.querySelectorAll('#shift-list [data-shift]')];
   const oldPrefix = shiftPrefix();
   const oldTops = new Map(rowsOf().map((el) => [el.dataset.shift, el.getBoundingClientRect().top]));
   const old = state.shifts.map((s) => ({ ...s }));
+  flightSeq++;
   change();
   save();
   render();
@@ -1272,49 +1376,59 @@ function changeShifts(change, { shift = null, from = null, color = null } = {}) 
     }
   }
   if (shift) {
-    const row = $(shiftMode === 'year' ? `#shift-list [data-month="${Number(shift.date.slice(5, 7)) - 1}"]` : `#shift-list [data-shift="${shift.id}"]`);
     const c = job(shift.jobId).color;
+    const row = $(`#shift-list [data-shift="${shift.id}"]`);
     anim(row, [{ backgroundColor: `${c}59` }, { backgroundColor: `${c}00` }], { duration: 1400, easing: 'ease-out' });
-    if (!oldTops.has(shift.id) && shiftMode === 'month') {
-      anim(row, [{ opacity: 0, transform: 'translateY(-14px) scale(.96)' }, { opacity: 1, transform: 'none' }], { duration: 420, easing: SPRING });
-    }
+    if (!oldTops.has(shift.id)) anim(row, [{ opacity: 0, transform: 'translateY(-14px) scale(.96)' }, { opacity: 1, transform: 'none' }], { duration: 420, easing: SPRING });
+    pop($(`#shift-days [data-day="${shift.date}"]`), .4);
+    const col = $('#shift-chart .picked .col');
+    if (col) anim(col, [{ transform: 'scaleY(.8)' }, { transform: 'scaleY(1)' }], { duration: 500, easing: SPRING });
   }
+  anim($('#shift-chart .end'), [{ transform: 'translate(-50%, -50%) scale(2.4)' }, { transform: 'translate(-50%, -50%) scale(1)' }], { duration: 600 });
 
   const before = shiftTotals(old.filter((s) => s.date.startsWith(`${prefix}-`)));
   const after = shiftTotals(shiftsIn(prefix));
-  const tiles = [...document.querySelectorAll('#shift-stats .stat')];
-  const parts = [['amount', shiftMoney], ['hours', hoursText], ['count', String]];
-  const count = () => parts.forEach(([key, format], i) => {
-    if (before[key] === after[key]) return;
-    countTo(tiles[i].querySelector('.value'), before[key], after[key], format);
-    pop(tiles[i], 1.08);
-  });
+  const number = $('#shift-total');
+  const count = () => {
+    setHero(after);
+    if (before.amount === after.amount) return;
+    countTo(number, before.amount, after.amount, shiftMoney);
+    pop(number, 1.12);
+  };
   if (!from) { count(); return; }
 
-  // The totals wait at their old value until the pay lands.
-  const finals = tiles.map((el) => el.querySelector('.value').textContent);
-  parts.forEach(([key, format], i) => { tiles[i].querySelector('.value').textContent = format(before[key]); });
-  const to = centerOf(tiles[0]);
+  // The total waits at its old value until the pay lands.
+  setHero(before);
+  const to = centerOf(number);
   const dx = to.x - from.x, dy = to.y - from.y;
   const flight = spark('fly', { ...from, color, text: `+${shiftMoney(shift.amount)}` }, [
     { transform: 'translate(0, 0) scale(.4)', opacity: 0 },
     { transform: 'translate(0, -46px) scale(1.2)', opacity: 1, offset: .35, easing: 'cubic-bezier(.5, 0, .8, .5)' },
     { transform: `translate(${dx}px, ${dy}px) scale(.6)`, opacity: .9 },
   ], { duration: 650 });
-  const land = () => {
-    tiles.forEach((el, i) => { el.querySelector('.value').textContent = finals[i]; });
-    count();
-  };
+  const seq = ++flightSeq; // a newer change or another period owns the number by now
+  const land = () => { if (seq === flightSeq && shiftPrefix() === prefix) count(); };
   if (flight) flight.finished.then(land, land);
   else land();
 }
 
-// Slides the totals and lists in when another period is shown; bars grow in the year view.
+// Draws the chart in: the month from left to right, the year from the ground up.
+function growChart() {
+  anim($('#shift-chart .area svg'), [{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0 0 0)' }], { duration: 800 });
+  anim($('#shift-chart .end'), [{ transform: 'translate(-50%, -50%) scale(0)' }, { transform: 'translate(-50%, -50%) scale(1)' }], { duration: 350, delay: 650, fill: 'backwards', easing: SPRING });
+  document.querySelectorAll('#shift-chart .col').forEach((el, i) => anim(el,
+    [{ transform: 'scaleY(0)' }, { transform: 'scaleY(1)' }], { duration: 550, delay: i * 30, fill: 'backwards', easing: 'cubic-bezier(.3, 1.3, .5, 1)' }));
+  document.querySelectorAll('#shift-days .day.on').forEach((el, i) => anim(el,
+    [{ transform: 'scale(.3)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], { duration: 380, delay: 100 + i * 25, fill: 'backwards', easing: SPRING }));
+}
+
+// Shows another period: it slides in from the side you are moving to.
 function showPeriod(dir) {
+  flightSeq++;
+  shiftPick = null;
   render();
-  ['#shift-period', '#shift-stats', '#shift-jobs', '#shift-list'].forEach((s) => slideIn($(s), dir));
-  document.querySelectorAll('#shift-list .bar').forEach((el, i) => anim(el,
-    [{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: 550, delay: 60 + i * 25, fill: 'backwards' }));
+  ['#shift-period', '#shift-hero', '#shift-legend', '#shift-calendar', '#shift-list'].forEach((s) => slideIn($(s), dir));
+  growChart();
 }
 
 $('#shift-buttons').addEventListener('click', (e) => {
@@ -1327,6 +1441,7 @@ $('#shift-buttons').addEventListener('click', (e) => {
   changeShifts(() => {
     state.shifts.push(s);
     shiftPeriod = null; // show the period the new shift is in
+    shiftPick = null;
   }, { shift: s, from: at, color: j.color });
   const btn = $(`[data-add-shift="${j.id}"]`); // the list of buttons was just redrawn
   ripple(btn, e);
@@ -1354,21 +1469,70 @@ $('#shift-mode').addEventListener('click', (e) => {
   showPeriod(shiftMode === 'year' ? 1 : -1);
 });
 $('#shift-list').addEventListener('click', (e) => {
-  const month = e.target.closest('[data-month]');
+  const month = e.target.closest('[data-open-month]');
   const shift = e.target.closest('[data-shift]');
   if (month) {
-    shiftPeriod = { y: (shiftPeriod || thisMonth()).y, m: Number(month.dataset.month) };
+    const cur = thisMonth();
+    const { y } = shiftPeriod || cur;
+    const m = Number(month.dataset.openMonth);
+    shiftPeriod = monthKey(y, m) === monthKey(cur.y, cur.m) ? null : { y, m };
     shiftMode = 'month';
-    window.scrollTo(0, 0);
     showPeriod(-1);
   } else if (shift) openShift(shift.dataset.shift);
 });
+$('#shift-days').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-day]');
+  if (!b) return;
+  const day = b.dataset.day;
+  if (!b.classList.contains('on')) { openShift(null, day); return; }
+  shiftPick = shiftPick === day ? null : day;
+  render();
+  pop($(`#shift-days [data-day="${day}"]`), .8);
+  slideIn($('#shift-list'), 1);
+});
+$('#shift-chart').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-month]');
+  if (!b) return;
+  shiftPick = Number(b.dataset.month);
+  // Move the mark instead of redrawing, so the keyboard focus stays on the column.
+  document.querySelectorAll('#shift-chart [data-month]').forEach((x) => {
+    x.classList.toggle('picked', x === b);
+    x.setAttribute('aria-pressed', x === b);
+  });
+  const cur = thisMonth();
+  const { y } = shiftPeriod || cur;
+  renderPickedMonth(y, cur, shiftsIn(String(y)));
+  slideIn($('#shift-list'), 1);
+});
+
+// Sliding a finger (or the mouse) along the month chart shows the total up to that day.
+function scrubChart(e) {
+  const area = e.target.closest('.area');
+  if (!area) return;
+  const r = area.getBoundingClientRect();
+  const days = Number(area.dataset.days);
+  const d = Math.min(Number(area.dataset.last), Math.max(1, Math.ceil(((e.clientX - r.left) / r.width) * days)));
+  const key = `${shiftPrefix()}-${pad(d)}`;
+  flightSeq++;
+  setHero(shiftTotals(shiftsIn(shiftPrefix()).filter((s) => s.date <= key)), `1 – ${shortDayFmt.format(keyToDate(key))}`);
+  const line = area.querySelector('.cursor');
+  line.hidden = false;
+  line.style.left = `${(d / days) * 100}%`;
+}
+function endScrub() {
+  const line = $('#shift-chart .cursor');
+  if (!line || line.hidden) return;
+  line.hidden = true;
+  setHero(shiftTotals(shiftsIn(shiftPrefix())));
+}
+['pointerdown', 'pointermove'].forEach((n) => $('#shift-chart').addEventListener(n, scrubChart));
+['pointerup', 'pointercancel', 'pointerleave'].forEach((n) => $('#shift-chart').addEventListener(n, endScrub));
 
 const shiftDlg = $('#shift-dialog');
 let editingShift = null;
 function formError(sel, msg) { const p = $(sel); p.textContent = msg; p.hidden = false; }
 
-function openShift(id) {
+function openShift(id, day = null) {
   const s = id ? state.shifts.find((x) => x.id === id) : null;
   editingShift = s ? s.id : null;
   // Deleted jobs are offered only when editing a shift that already uses one.
@@ -1379,7 +1543,7 @@ function openShift(id) {
   $('#sh-job').innerHTML = jobs.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('');
   $('#sh-job').value = j.id;
   $('#sh-date').max = dateKey(new Date());
-  $('#sh-date').value = s ? s.date : dateKey(new Date());
+  $('#sh-date').value = s ? s.date : day || dateKey(new Date());
   $('#sh-hours').value = num((s || j).hours);
   $('#sh-amount').value = num((s || j).amount);
   $('#sh-amount-label').textContent = `${t('amount')} (${settings.currency})`;
@@ -1412,6 +1576,7 @@ $('#shift-form').addEventListener('submit', (e) => {
     Object.assign(saved, data);
     if (!s) state.shifts.push(saved);
     if (shiftMode === 'month' || !s) shiftPeriod = { y: d.getFullYear(), m: d.getMonth() }; // show where it went
+    shiftPick = shiftMode === 'year' ? d.getMonth() : date;
   }, { shift: saved });
 });
 $('#sh-delete').addEventListener('click', async () => {
@@ -1452,7 +1617,12 @@ $('#job-form').addEventListener('submit', (e) => {
   if (amount === null) return formError('#jd-error', t('badShiftAmount'));
   const j = editingJob && job(editingJob);
   if (j) Object.assign(j, { name, hours, amount });
-  else state.jobs.push({ id: uid(), name, hours, amount, color: COLORS[(state.jobs.length * 2) % COLORS.length] });
+  else {
+    // Adding a job that was deleted earlier brings it back, together with its old shifts.
+    const old = state.jobs.find((x) => x.archived && x.name.trim().toLowerCase() === name.toLowerCase());
+    if (old) Object.assign(old, { name, hours, amount, archived: false });
+    else state.jobs.push({ id: uid(), name, hours, amount, color: nextJobColor(state.jobs) });
+  }
   save();
   jobDlg.close();
   render();
