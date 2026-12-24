@@ -369,13 +369,6 @@ function countTo(el, from, to) {
 }
 const setNumber = (el, v) => { delete el.dataset.run; el.textContent = money(v); };
 
-// The Lova lettering: light runs over it, the coin turns over and its star flares.
-function shineLogo() {
-  anim($('#lw-shine'), [{ transform: 'translateX(0) skewX(-18deg)' }, { transform: 'translateX(330px) skewX(-18deg)' }], { duration: 1100, easing: 'ease-in-out' });
-  anim($('#lw-coin'), [{ transform: 'scaleX(1)' }, { transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: 520, delay: 620, easing: 'ease-in-out' });
-  anim($('#lw-star'), [{ transform: 'scale(1)' }, { transform: 'scale(0) rotate(0)', offset: .3 }, { transform: 'scale(1.9) rotate(90deg)', offset: .7 }, { transform: 'scale(1) rotate(90deg)' }], { duration: 1300 });
-}
-
 // iOS Safari only shows :active (pressed) styles when the page listens for touches.
 document.addEventListener('touchstart', () => {}, { passive: true });
 
@@ -834,7 +827,6 @@ $('#notice').addEventListener('click', (e) => {
   if (what === 'backup') exportJson();
   if (what === 'later') { settings.backupAt = Date.now() - 23 * DAY_MS; saveSettings(); render(); } // again in a week
 });
-$('#wordmark').addEventListener('click', shineLogo);
 $('#open-piggy').addEventListener('click', () => show('piggy'));
 $('#show-all').addEventListener('click', () => { allFilter = null; $('#all-search').value = ''; allShown = PAGE; show('all'); });
 $$('[data-back]').forEach((b) => b.addEventListener('click', () => show(b.dataset.back || backTo)));
@@ -1347,6 +1339,5 @@ applyTheme();
 applyI18n();
 $$('[data-icon-ui]').forEach((el) => { el.innerHTML = icon(el.dataset.iconUi); });
 show('home');
-shineLogo();
 stopOldReminders();
 if (firstRun) openOpening(); // later the card on the home screen asks
