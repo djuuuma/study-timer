@@ -13,7 +13,7 @@
  * Duration = (end ?? now) - start - paused time, so the timer stays correct across
  * reloads, closed tabs, locked phones and restarts.
  */
-const APP_VERSION = '14'; // bump on every release; must match VERSION in service-worker.js
+const APP_VERSION = '15'; // bump on every release; must match VERSION in service-worker.js
 const KEY = 'session-timer.v1';
 
 // Hourly "Still studying?" reminders (see worker/). Locally the app talks to `wrangler dev`.
@@ -569,6 +569,93 @@ function streakStats(activityId) {
   };
 }
 
+/* ---------- Motion ----------
+ * Purely decorative: every effect starts after the data is saved and the page rendered, and
+ * nothing waits for one to finish. All of it is off when the phone asks for reduced motion.
+ */
+const SPRING = 'cubic-bezier(.34, 1.7, .5, 1)';
+const motionOk = () => !matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function anim(el, frames, opts) {
+  if (!el || !el.animate || !motionOk()) return null;
+  return el.animate(frames, { duration: 300, easing: 'cubic-bezier(.2, .8, .2, 1)', ...opts });
+}
+const pop = (el, from = .92) => anim(el, [{ transform: `scale(${from})` }, { transform: 'scale(1)' }], { duration: 420, easing: SPRING });
+const slideIn = (el, dir) => anim(el, [{ opacity: 0, transform: `translateX(${dir * 14}px)` }, { opacity: 1, transform: 'none' }], { duration: 260 });
+const centerOf = (el) => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
+
+// A short-lived element on the layer above the page, centered on (x, y). Removes itself.
+function spark(cls, { x, y, color, text = '', size = null }, frames, opts) {
+  if (!motionOk()) return null;
+  const el = document.createElement('span');
+  el.className = `spark ${cls}`;
+  el.textContent = text;
+  el.style.cssText = `left:${x}px;top:${y}px;${size ? `width:${size}px;height:${size}px;` : ''}`;
+  el.style.setProperty('--c', color);
+  $('#fx').append(el);
+  const a = anim(el, frames.map((f) => ({ ...f, transform: `translate(-50%, -50%) ${f.transform}` })), { fill: 'both', ...opts });
+  if (!a) { el.remove(); return null; }
+  a.onfinish = a.oncancel = () => el.remove();
+  return a;
+}
+
+function burst({ x, y }, color, n = 14) {
+  for (let i = 0; i < n; i++) {
+    const angle = (i / n) * Math.PI * 2 + Math.random() * .5;
+    const far = 45 + Math.random() * 55;
+    const dx = Math.cos(angle) * far, dy = Math.sin(angle) * far;
+    spark('bit', { x, y, color, size: 5 + Math.random() * 6 }, [
+      { transform: 'translate(0, 0) scale(1)', opacity: 1 },
+      { transform: `translate(${dx}px, ${dy}px) scale(.9)`, opacity: 1, offset: .55 },
+      { transform: `translate(${dx * 1.15}px, ${dy * 1.15 + 26}px) scale(0)`, opacity: 0 },
+    ], { duration: 550 + Math.random() * 250 });
+  }
+}
+
+// Rings spreading out from the clock.
+function ringWave(color, count = 2) {
+  const ring = $('.clock-wrap');
+  const at = { ...centerOf(ring), color, size: ring.offsetWidth };
+  for (let i = 0; i < count; i++) {
+    spark('ring', at, [{ transform: 'scale(1)', opacity: .55 }, { transform: 'scale(1.45)', opacity: 0 }],
+      { duration: 750, delay: i * 160 });
+  }
+}
+
+// The wave that spreads from your finger inside a button. Keyboard clicks start in the middle.
+function ripple(btn, e) {
+  if (!btn || !motionOk()) return;
+  const r = btn.getBoundingClientRect();
+  const el = document.createElement('span');
+  el.className = 'ripple';
+  const mid = !e.detail; // 0 = not a real pointer click
+  el.style.left = `${mid ? r.width / 2 : e.clientX - r.left}px`;
+  el.style.top = `${mid ? r.height / 2 : e.clientY - r.top}px`;
+  el.style.width = el.style.height = `${r.width * 2.2}px`;
+  btn.append(el);
+  const a = anim(el, [{ transform: 'translate(-50%, -50%) scale(0)', opacity: .45 }, { transform: 'translate(-50%, -50%) scale(1)', opacity: 0 }], { duration: 600 });
+  a.onfinish = a.oncancel = () => el.remove();
+}
+
+// Runs a number from its old to its new value. The element already holds the final text.
+function countTo(el, from, to, format) {
+  if (!el || from === to || !motionOk()) return;
+  const final = el.textContent;
+  const t0 = performance.now();
+  const step = (time) => {
+    if (!el.isConnected) return;
+    const p = Math.min(1, Math.max(0, (time - t0) / 550));
+    if (p === 1) { el.textContent = final; return; }
+    el.textContent = format(Math.round(from + (to - from) * (1 - (1 - p) ** 3)));
+    requestAnimationFrame(step);
+  };
+  el.textContent = format(Math.round(from));
+  requestAnimationFrame(step);
+}
+
+// iOS Safari only shows :active (pressed) styles when the page listens for touches.
+document.addEventListener('touchstart', () => {}, { passive: true });
+
 /* ---------- Session item markup ----------
  * Live values are tagged with data-live-* and refreshed by tick(), so lists are
  * never rebuilt every second (a rebuild under your finger can swallow a tap).
@@ -830,6 +917,12 @@ const shiftsIn = (prefix) => state.shifts.filter((s) => s.date.startsWith(`${pre
 const shiftTotals = (list) => list.reduce((r, s) => (
   { count: r.count + 1, hours: r.hours + s.hours, amount: r.amount + s.amount }), { count: 0, hours: 0, amount: 0 });
 
+// 'YYYY' or 'YYYY-MM': the period on screen.
+function shiftPrefix() {
+  const { y, m } = shiftPeriod || thisMonth();
+  return shiftMode === 'year' ? String(y) : monthKey(y, m);
+}
+
 function renderShifts() {
   const jobs = activeJobs();
   $('#shift-buttons').innerHTML = jobs.length ? jobs.map((j) => `<button class="shift-btn" data-add-shift="${j.id}" style="--c:${j.color}">
@@ -847,7 +940,7 @@ function renderShifts() {
   $('#shift-period').textContent = yearly ? y : `${monthName(m)} ${y}`;
   $('#shift-next').disabled = yearly ? y >= cur.y : monthKey(y, m) >= monthKey(cur.y, cur.m);
 
-  const list = shiftsIn(yearly ? String(y) : monthKey(y, m));
+  const list = shiftsIn(shiftPrefix());
   const total = shiftTotals(list);
   $('#shift-stats').innerHTML = statTiles([
     [t('earned'), shiftMoney(total.amount)], [t('hours'), hoursText(total.hours)], [t('shifts'), total.count],
@@ -960,6 +1053,7 @@ function render() {
 }
 
 function show(view) {
+  const dir = Math.sign(VIEWS.indexOf(view) - VIEWS.indexOf(currentView));
   currentView = view;
   if (view === 'shifts') { shiftPeriod = null; shiftMode = 'month'; } // always open on the current month
   for (const v of VIEWS) $(`#view-${v}`).hidden = v !== view;
@@ -967,6 +1061,7 @@ function show(view) {
   document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('active', b.dataset.view === tab));
   window.scrollTo(0, 0);
   render();
+  if (dir) slideIn($(`#view-${view}`), dir);
 }
 
 function openTimer(id) {
@@ -1019,7 +1114,9 @@ window.addEventListener('storage', (e) => {
 
 document.querySelector('.tabs').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-view]');
-  if (b) show(b.dataset.view);
+  if (!b) return;
+  show(b.dataset.view);
+  pop(b.querySelector('svg'), .7);
 });
 $('#home-list').addEventListener('click', (e) => {
   const b = e.target.closest('[data-open]');
@@ -1037,6 +1134,7 @@ $('#controls').addEventListener('click', async (e) => {
   const sel = activity(state.selectedId);
   const run = runningFor(sel.id);
   const at0 = now();
+  const elapsed = run ? dur(run) : 0;
 
   switch (b.dataset.action) {
     case 'start': {
@@ -1071,6 +1169,21 @@ $('#controls').addEventListener('click', async (e) => {
   save();
   if (navigator.vibrate) navigator.vibrate(15);
   render();
+
+  const action = b.dataset.action;
+  document.querySelectorAll('#controls .big-btn').forEach((x) => pop(x));
+  pop($('#clock'), .94);
+  ringWave(action === 'slip' ? 'var(--stop)' : action === 'pause' ? 'var(--pause)' : sel.color, action === 'pause' ? 1 : 2);
+  if (action === 'stop' && run) { // the saved time rises out of the clock
+    const at = centerOf($('.clock-wrap'));
+    burst(at, sel.color, 18);
+    spark('fly', { ...at, color: sel.color, text: `+${human(elapsed)}` }, [
+      { transform: 'translateY(0) scale(.5)', opacity: 0 },
+      { transform: 'translateY(-40px) scale(1.15)', opacity: 1, offset: .3 },
+      { transform: 'translateY(-60px) scale(1)', opacity: 1, offset: .75 },
+      { transform: 'translateY(-95px) scale(.9)', opacity: 0 },
+    ], { duration: 1200 });
+  }
 });
 
 /* ---------- Subject actions ---------- */
@@ -1098,6 +1211,7 @@ $('#subject-chips').addEventListener('click', async (e) => {
   if (run) run.subjectId = id;
   save();
   render();
+  pop($('#subject-chips .chip.selected'), .85);
 });
 
 $('#by-subject').addEventListener('click', async (e) => {
@@ -1133,7 +1247,74 @@ function toast(text, onUndo) {
   $('#toast-text').textContent = text;
   $('#toast-undo').onclick = () => { hide(); onUndo(); };
   el.hidden = false;
+  anim(el, [{ opacity: 0, transform: 'translate(-50%, 24px) scale(.94)' }, { opacity: 1, transform: 'translate(-50%, 0)' }], { duration: 380, easing: SPRING });
   toastTimer = setTimeout(hide, 6000);
+}
+
+// Applies a change to the shifts, saves, and shows what moved: totals count up or down, rows
+// glide to their new place and the changed shift lights up. With `from` (a point) and `color`,
+// the pay also flies from there into the total.
+function changeShifts(change, { shift = null, from = null, color = null } = {}) {
+  const rowsOf = () => [...document.querySelectorAll('#shift-list [data-shift]')];
+  const oldPrefix = shiftPrefix();
+  const oldTops = new Map(rowsOf().map((el) => [el.dataset.shift, el.getBoundingClientRect().top]));
+  const old = state.shifts.map((s) => ({ ...s }));
+  change();
+  save();
+  render();
+  if (currentView !== 'shifts' || !motionOk()) return;
+
+  const prefix = shiftPrefix();
+  if (prefix === oldPrefix) {
+    for (const el of rowsOf()) {
+      const move = oldTops.has(el.dataset.shift) ? oldTops.get(el.dataset.shift) - el.getBoundingClientRect().top : 0;
+      if (move) anim(el, [{ transform: `translateY(${move}px)` }, { transform: 'none' }], { duration: 380 });
+    }
+  }
+  if (shift) {
+    const row = $(shiftMode === 'year' ? `#shift-list [data-month="${Number(shift.date.slice(5, 7)) - 1}"]` : `#shift-list [data-shift="${shift.id}"]`);
+    const c = job(shift.jobId).color;
+    anim(row, [{ backgroundColor: `${c}59` }, { backgroundColor: `${c}00` }], { duration: 1400, easing: 'ease-out' });
+    if (!oldTops.has(shift.id) && shiftMode === 'month') {
+      anim(row, [{ opacity: 0, transform: 'translateY(-14px) scale(.96)' }, { opacity: 1, transform: 'none' }], { duration: 420, easing: SPRING });
+    }
+  }
+
+  const before = shiftTotals(old.filter((s) => s.date.startsWith(`${prefix}-`)));
+  const after = shiftTotals(shiftsIn(prefix));
+  const tiles = [...document.querySelectorAll('#shift-stats .stat')];
+  const parts = [['amount', shiftMoney], ['hours', hoursText], ['count', String]];
+  const count = () => parts.forEach(([key, format], i) => {
+    if (before[key] === after[key]) return;
+    countTo(tiles[i].querySelector('.value'), before[key], after[key], format);
+    pop(tiles[i], 1.08);
+  });
+  if (!from) { count(); return; }
+
+  // The totals wait at their old value until the pay lands.
+  const finals = tiles.map((el) => el.querySelector('.value').textContent);
+  parts.forEach(([key, format], i) => { tiles[i].querySelector('.value').textContent = format(before[key]); });
+  const to = centerOf(tiles[0]);
+  const dx = to.x - from.x, dy = to.y - from.y;
+  const flight = spark('fly', { ...from, color, text: `+${shiftMoney(shift.amount)}` }, [
+    { transform: 'translate(0, 0) scale(.4)', opacity: 0 },
+    { transform: 'translate(0, -46px) scale(1.2)', opacity: 1, offset: .35, easing: 'cubic-bezier(.5, 0, .8, .5)' },
+    { transform: `translate(${dx}px, ${dy}px) scale(.6)`, opacity: .9 },
+  ], { duration: 650 });
+  const land = () => {
+    tiles.forEach((el, i) => { el.querySelector('.value').textContent = finals[i]; });
+    count();
+  };
+  if (flight) flight.finished.then(land, land);
+  else land();
+}
+
+// Slides the totals and lists in when another period is shown; bars grow in the year view.
+function showPeriod(dir) {
+  render();
+  ['#shift-period', '#shift-stats', '#shift-jobs', '#shift-list'].forEach((s) => slideIn($(s), dir));
+  document.querySelectorAll('#shift-list .bar').forEach((el, i) => anim(el,
+    [{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: 550, delay: 60 + i * 25, fill: 'backwards' }));
 }
 
 $('#shift-buttons').addEventListener('click', (e) => {
@@ -1141,15 +1322,18 @@ $('#shift-buttons').addEventListener('click', (e) => {
   if (!b) return;
   const j = job(b.dataset.addShift);
   const s = { id: uid(), jobId: j.id, date: dateKey(new Date()), hours: j.hours, amount: j.amount };
-  state.shifts.push(s);
-  shiftPeriod = null; // show the period the new shift is in
-  save();
+  const at = centerOf(b);
   if (navigator.vibrate) navigator.vibrate(15);
-  render();
+  changeShifts(() => {
+    state.shifts.push(s);
+    shiftPeriod = null; // show the period the new shift is in
+  }, { shift: s, from: at, color: j.color });
+  const btn = $(`[data-add-shift="${j.id}"]`); // the list of buttons was just redrawn
+  ripple(btn, e);
+  pop(btn);
+  burst(at, j.color);
   toast(t('shiftAdded', j.name), () => {
-    state.shifts = state.shifts.filter((x) => x.id !== s.id);
-    save();
-    render();
+    changeShifts(() => { state.shifts = state.shifts.filter((x) => x.id !== s.id); });
   });
 });
 
@@ -1159,13 +1343,15 @@ function moveShiftPeriod(step) {
   const cur = thisMonth();
   shiftPeriod = { y: d.getFullYear(), m: d.getMonth() };
   if (monthKey(shiftPeriod.y, shiftPeriod.m) >= monthKey(cur.y, cur.m)) shiftPeriod = null;
-  render();
+  showPeriod(step);
 }
 $('#shift-prev').addEventListener('click', () => moveShiftPeriod(-1));
 $('#shift-next').addEventListener('click', () => moveShiftPeriod(1));
 $('#shift-mode').addEventListener('click', (e) => {
   const b = e.target.closest('[data-mode]');
-  if (b) { shiftMode = b.dataset.mode; render(); }
+  if (!b || b.dataset.mode === shiftMode) return;
+  shiftMode = b.dataset.mode;
+  showPeriod(shiftMode === 'year' ? 1 : -1);
 });
 $('#shift-list').addEventListener('click', (e) => {
   const month = e.target.closest('[data-month]');
@@ -1174,7 +1360,7 @@ $('#shift-list').addEventListener('click', (e) => {
     shiftPeriod = { y: (shiftPeriod || thisMonth()).y, m: Number(month.dataset.month) };
     shiftMode = 'month';
     window.scrollTo(0, 0);
-    render();
+    showPeriod(-1);
   } else if (shift) openShift(shift.dataset.shift);
 });
 
@@ -1219,20 +1405,19 @@ $('#shift-form').addEventListener('submit', (e) => {
   if (amount === null) return formError('#sh-error', t('badShiftAmount'));
   const data = { jobId: $('#sh-job').value, date, hours, amount };
   const s = editingShift && state.shifts.find((x) => x.id === editingShift);
-  if (s) Object.assign(s, data);
-  else state.shifts.push({ id: uid(), ...data });
+  const saved = s || { id: uid() };
   const d = keyToDate(date);
-  if (shiftMode === 'month' || !s) shiftPeriod = { y: d.getFullYear(), m: d.getMonth() }; // show where it went
-  save();
   shiftDlg.close();
-  render();
+  changeShifts(() => {
+    Object.assign(saved, data);
+    if (!s) state.shifts.push(saved);
+    if (shiftMode === 'month' || !s) shiftPeriod = { y: d.getFullYear(), m: d.getMonth() }; // show where it went
+  }, { shift: saved });
 });
 $('#sh-delete').addEventListener('click', async () => {
   if (!await ask({ title: t('deleteShiftQ'), message: t('cannotUndo'), ok: t('delete'), danger: true })) return;
-  state.shifts = state.shifts.filter((x) => x.id !== editingShift);
-  save();
   shiftDlg.close();
-  render();
+  changeShifts(() => { state.shifts = state.shifts.filter((x) => x.id !== editingShift); });
 });
 
 /* ---------- Jobs (Manage) ---------- */
