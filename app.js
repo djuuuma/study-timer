@@ -15,7 +15,7 @@
  *
  * Files: icons.js, i18n.js (texts), migrate.js (data from the old timer app), app.js.
  */
-const APP_VERSION = '22'; // bump on every release; must match VERSION in service-worker.js
+const APP_VERSION = '23'; // bump on every release; must match VERSION in service-worker.js
 const KEY = 'lova.v1';
 const SETTINGS_KEY = 'lova.settings';
 const DATA_VERSION = 1;
@@ -44,9 +44,12 @@ function loadSettings() {
     s = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null');
     if (!s) s = { ...JSON.parse(localStorage.getItem(TIMER_SETTINGS_KEY) || '{}'), currency: 'KM' }; // first run after the timer app
   } catch (e) { s = {}; }
+  // Until version 22 'system' was what everyone started with, not a choice. Light is the start now.
+  if (!s.rev && s.theme !== 'dark') s.theme = 'light';
   const pick = (key, fallback) => (CHOICES[key].includes(s[key]) ? s[key] : fallback);
   return {
-    theme: pick('theme', 'system'),
+    rev: 2, // see above; also read by the script in index.html
+    theme: pick('theme', 'light'),
     lang: pick('lang', /^(bs|hr|sr)\b/i.test(navigator.language || '') ? 'bs' : 'en'),
     currency: pick('currency', 'KM'),
     weekStart: pick('weekStart', 1),
