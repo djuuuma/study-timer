@@ -71,7 +71,7 @@ button { -webkit-user-select: none; user-select: none; touch-action: manipulatio
 .btn.wide { width: 100%; margin-top: 14px; }
 .round-btn { width: 40px; height: 40px; padding: 0; border-radius: 50%; flex: none; background: var(--card-2); border-color: transparent; }
 .round-btn:disabled { opacity: .35; cursor: default; }
-header.row h1 { margin: 6px 0; }
+header.row h1 { flex: 1; min-width: 0; margin: 6px 0; overflow-wrap: anywhere; }
 .big-btn { width: 100%; height: 54px; border: 0; border-radius: 17px; background: #00826a; color: #fff; font-size: 17px; font-weight: 650; cursor: pointer; }
 input:not(.sr-only) {
   width: 100%; min-width: 0; padding: 12px 14px; border-radius: 13px; border: 1px solid var(--line); background: var(--card);
@@ -92,7 +92,7 @@ input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in sr
 /* ============ Lists ============ */
 .list { list-style: none; margin: 0; padding: 0; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow); }
 .list:empty { display: none; }
-.list li + li, .setting + .setting, .setting + .item { border-top: 1px solid var(--line); }
+.list li + li, .setting + .setting, .list.settings > * + * { border-top: 1px solid var(--line); }
 .item { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 10px 14px; background: none; border: 0; text-align: left; cursor: pointer; }
 button.item:active { background: var(--card-2); }
 .main { flex: 1; min-width: 0; }
@@ -127,7 +127,8 @@ button.item:active { background: var(--card-2); }
 .flow .round { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, .16); }
 .flow .round svg { width: 17px; height: 17px; }
 .flows .month { flex-basis: 100%; padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, .16); font-size: 13px; font-weight: 550; opacity: .85; }
-.balance-card.piggy { background: radial-gradient(420px 240px at 100% 0, rgba(255, 150, 200, .32), transparent 70%), linear-gradient(150deg, #93265b, #45102b); box-shadow: 0 22px 40px -24px rgba(110, 20, 65, .9), inset 0 1px 0 rgba(255, 255, 255, .14); }
+/* A piggy bank is drawn in its own color, --c. */
+.balance-card.piggy { background: radial-gradient(420px 240px at 100% 0, color-mix(in srgb, color-mix(in srgb, var(--c) 45%, #fff) 32%, transparent), transparent 70%), linear-gradient(150deg, color-mix(in srgb, var(--c) 75%, #000), color-mix(in srgb, var(--c) 35%, #000)); box-shadow: 0 22px 40px -24px color-mix(in srgb, var(--c) 55%, #000), inset 0 1px 0 rgba(255, 255, 255, .14); }
 .balance-card .mark { position: absolute; right: 16px; top: 16px; opacity: .3; }
 .balance-card .mark svg { width: 74px; height: 74px; stroke-width: 1.4; }
 .actions button { flex: 1; border: 0; border-radius: 14px; padding: 12px; background: rgba(255, 255, 255, .18); color: #fff; font-weight: 650; cursor: pointer; }
@@ -137,22 +138,24 @@ button.item:active { background: var(--card-2); }
   display: flex; flex-wrap: wrap; align-items: center; gap: 12px; width: 100%; margin-top: 12px; padding: 13px 14px; text-align: left; cursor: pointer;
   background: var(--card); border: 1px solid var(--line); border-radius: 22px; box-shadow: var(--shadow);
 }
-.piggy-card strong { font-size: 18px; }
+.piggy-card strong { font-size: 18px; white-space: nowrap; }
+.pots-total { display: flex; justify-content: space-between; gap: 12px; margin: 10px 16px 0; font-size: 14px; color: var(--muted); }
+.pots-total strong { color: var(--text); }
 .home-goal { flex-basis: 100%; min-width: 0; }
 .home-goal .line { display: flex; justify-content: space-between; gap: 12px; margin-top: 6px; white-space: nowrap; }
 .home-goal .line span:first-child { overflow: hidden; text-overflow: ellipsis; }
 
 /* Savings goal */
-.goal-bar { display: block; height: 8px; border-radius: 4px; overflow: hidden; background: color-mix(in srgb, #c2367a 18%, var(--card)); }
-.goal-bar i { display: block; height: 100%; border-radius: 4px; background: #c2367a; }
+.goal-bar { display: block; height: 8px; border-radius: 4px; overflow: hidden; background: color-mix(in srgb, var(--c) 18%, var(--card)); }
+.goal-bar i { display: block; height: 100%; border-radius: 4px; background: var(--c); }
 .goal-card { display: block; width: 100%; margin-top: 12px; padding: 14px; text-align: left; cursor: pointer; background: var(--card); border: 1px solid var(--line); border-radius: 22px; box-shadow: var(--shadow); }
 .goal-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
 .goal-head strong { font-size: 18px; }
 .goal-foot { display: block; margin-top: 9px; font-size: 14px; }
 .goal-foot strong, .goal-foot span { display: block; }
 .goal-foot span { color: var(--muted); }
-.goal-new { display: flex; align-items: center; justify-content: center; gap: 9px; width: 100%; min-height: 54px; margin-top: 12px; border: 1.5px dashed color-mix(in srgb, #c2367a 55%, var(--line)); border-radius: 22px; background: none; font-weight: 600; cursor: pointer; }
-.goal-new svg { color: #c2367a; }
+.goal-new { display: flex; align-items: center; justify-content: center; gap: 9px; width: 100%; min-height: 54px; margin-top: 12px; border: 1.5px dashed color-mix(in srgb, var(--c) 55%, var(--line)); border-radius: 22px; background: none; font-weight: 600; cursor: pointer; }
+.goal-new svg { color: var(--c); }
 
 .quick { display: grid; grid-template-columns: repeat(auto-fit, minmax(98px, 1fr)); gap: 10px; margin-top: 12px; }
 .job-btn {
@@ -224,6 +227,10 @@ button.notice { cursor: pointer; }
 
 /* ============ Settings ============ */
 .setting { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 10px; min-height: 54px; padding: 9px 14px; font-weight: 550; }
+.setting strong { margin-left: auto; white-space: nowrap; }
+button.setting { width: 100%; flex-wrap: nowrap; border-width: 0; background: none; text-align: left; cursor: pointer; }
+button.setting:active { background: var(--card-2); }
+.setting .title { min-width: 0; font-weight: 550; }
 .credit { text-align: center; color: var(--muted); font-size: 13px; margin-top: 30px; }
 .credit a { color: var(--accent); text-decoration: none; font-weight: 600; }
 
@@ -271,13 +278,13 @@ dialog .row:last-child { margin-top: 14px; }
 .cat.active { background: color-mix(in srgb, var(--c) 16%, var(--card)); box-shadow: inset 0 0 0 2px var(--c); color: var(--text); }
 .cat.new .tile { background: var(--card-2); color: var(--text); }
 /* Wallet and piggy bank as they will be after saving, with the direction the money moves */
-.move { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 9px 14px; border-radius: 15px; background: color-mix(in srgb, #c2367a 13%, var(--card)); }
+.move { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 9px 14px; border-radius: 15px; background: color-mix(in srgb, var(--c) 13%, var(--card)); }
 .move > span:not(.arrow) { flex: 1; min-width: 0; }
 .move > span:last-child { text-align: right; }
 .move small, .move strong { display: block; line-height: 1.3; }
 .move small { font-size: 12.5px; color: var(--muted); }
 .move strong { font-variant-numeric: tabular-nums; }
-.move .arrow { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; flex: none; background: #c2367a; color: #fff; transition: transform .25s ease; }
+.move .arrow { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--c); color: #fff; transition: transform .25s ease; }
 .move .arrow svg { width: 18px; height: 18px; }
 .move[data-dir="in"] .arrow { transform: rotate(180deg); }
 .stepper { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 8px; }
