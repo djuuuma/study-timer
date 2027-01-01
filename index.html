@@ -39,13 +39,7 @@
           <span class="flow"><span class="round" data-icon-ui="out"></span><span><small data-i18n="wentOut"></small><strong id="flow-out"></strong></span></span>
         </div>
       </div>
-      <button id="open-piggy" class="piggy-card">
-        <span class="tile" data-icon-ui="piggy" style="--c:#c2367a"></span>
-        <span class="main"><span class="title" data-i18n="piggy"></span><span id="piggy-total" class="sub"></span></span>
-        <strong id="piggy-amount"></strong>
-        <span class="chev" data-icon-ui="next"></span>
-        <span id="home-goal" class="home-goal" hidden></span>
-      </button>
+      <div id="pots"></div>
       <div id="quick" class="quick"></div>
       <div id="home-list"></div>
       <button id="show-all" class="btn wide" data-i18n="allEntries"></button>
@@ -63,23 +57,24 @@
       <button id="all-more" class="btn wide" data-i18n="showMore" hidden></button>
     </section>
 
-    <!-- PIGGY BANK -->
-    <section id="view-piggy" class="view" hidden>
+    <!-- A PIGGY BANK (the one that was tapped) -->
+    <section id="view-pot" class="view" hidden>
       <header class="row">
         <button class="btn round-btn" data-back="home" data-i18n-aria="back" data-icon-ui="prev"></button>
-        <h1 data-i18n="piggy"></h1>
+        <h1 id="pot-name"></h1>
+        <button id="pot-edit" class="btn round-btn" data-i18n-aria="editPot" data-icon-ui="edit"></button>
       </header>
       <div class="balance-card piggy">
-        <span class="mark" data-icon-ui="piggy"></span>
+        <span id="pot-mark" class="mark"></span>
         <div class="label" data-i18n="balance"></div>
-        <div id="piggy-balance" class="big"></div>
+        <div id="pot-balance" class="big"></div>
         <div class="flows actions">
-          <button id="piggy-put" data-i18n="putIn"></button>
-          <button id="piggy-take" data-i18n="takeOut"></button>
+          <button id="pot-put" data-i18n="putIn"></button>
+          <button id="pot-take" data-i18n="takeOut"></button>
         </div>
       </div>
       <div id="goal"></div>
-      <div id="piggy-list"></div>
+      <div id="pot-list"></div>
     </section>
 
     <!-- CALENDAR -->
@@ -139,7 +134,8 @@
       <h2 data-i18n="balance"></h2>
       <div class="list settings">
         <div class="setting"><span data-i18n="wallet"></span><strong id="set-wallet"></strong></div>
-        <div class="setting"><span data-i18n="piggy"></span><strong id="set-piggy"></strong></div>
+        <div id="set-pots"></div>
+        <button id="add-pot" class="item add-row"><span data-icon-ui="plus"></span><span class="main" data-i18n="addPot"></span></button>
         <button id="fix-balance" class="item add-row"><span data-icon-ui="edit"></span><span class="main" data-i18n="fixBalance"></span></button>
       </div>
 
@@ -226,7 +222,7 @@
       <div id="tx-move" class="move">
         <span><small data-i18n="wallet"></small><strong id="move-wallet"></strong></span>
         <span class="arrow" data-icon-ui="next"></span>
-        <span><small data-i18n="piggy"></small><strong id="move-piggy"></strong></span>
+        <span><small id="move-pot-name"></small><strong id="move-pot"></strong></span>
       </div>
       <div id="tx-hours" class="stepper">
         <button type="button" class="btn round-btn" data-hours="-0.5" data-i18n-aria="less" data-icon-ui="minus"></button>
@@ -256,7 +252,7 @@
       <h2 id="op-title"></h2>
       <p id="op-msg" class="ask-message"></p>
       <label><span data-i18n="openWallet"></span> <input id="op-wallet" inputmode="decimal" autocomplete="off" placeholder="0"></label>
-      <label><span data-i18n="openPiggy"></span> <input id="op-piggy" inputmode="decimal" autocomplete="off" placeholder="0"></label>
+      <div id="op-pots"></div>
       <p id="op-error" class="error" role="alert" hidden></p>
       <div class="row">
         <span class="spacer"></span>
@@ -266,7 +262,7 @@
     </form>
   </dialog>
 
-  <!-- Savings goal -->
+  <!-- Savings goal of the first piggy bank -->
   <dialog id="goal-dialog">
     <form id="goal-form" novalidate>
       <h2 id="gd-title"></h2>
@@ -276,6 +272,27 @@
       <p id="gd-error" class="error" role="alert" hidden></p>
       <div class="row">
         <button type="button" id="gd-delete" class="btn danger" data-i18n="delete"></button>
+        <span class="spacer"></span>
+        <button type="button" class="btn" data-close data-i18n="cancel"></button>
+        <button class="btn primary" data-i18n="save"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Add / edit another piggy bank -->
+  <dialog id="pot-dialog">
+    <form id="pot-form" novalidate>
+      <h2 id="pd-title"></h2>
+      <label><span data-i18n="goalName"></span> <input id="pd-name" maxlength="30" autocomplete="off"></label>
+      <label><span id="pd-amount-label"></span> <input id="pd-amount" inputmode="decimal" autocomplete="off"></label>
+      <label><span data-i18n="goalDate"></span> <input id="pd-date" type="date"></label>
+      <div class="field" data-i18n="iconLabel"></div>
+      <div class="icon-grid"></div>
+      <div class="field" data-i18n="colorLabel"></div>
+      <div class="color-row"></div>
+      <p id="pd-error" class="error" role="alert" hidden></p>
+      <div class="row">
+        <button type="button" id="pd-delete" class="btn danger" data-i18n="delete"></button>
         <span class="spacer"></span>
         <button type="button" class="btn" data-close data-i18n="cancel"></button>
         <button class="btn primary" data-i18n="save"></button>
@@ -307,9 +324,9 @@
       <h2 id="cd-title"></h2>
       <label><span data-i18n="name"></span> <input id="cd-name" maxlength="20" autocomplete="off"></label>
       <div class="field" data-i18n="iconLabel"></div>
-      <div id="cd-icons" class="icon-grid"></div>
+      <div class="icon-grid"></div>
       <div class="field" data-i18n="colorLabel"></div>
-      <div id="cd-colors" class="color-row"></div>
+      <div class="color-row"></div>
       <p id="cd-error" class="error" role="alert" hidden></p>
       <div class="row">
         <button type="button" id="cd-delete" class="btn danger" data-i18n="delete"></button>

@@ -7,9 +7,11 @@ It's a plain HTML/CSS/JS web app that you can install on your iPhone home screen
 - **Piggy bank (Kasica)**: a second account. Putting money in is an expense category, so it leaves
   the wallet and lands in the piggy bank. It can be taken out again. It can have one savings goal
   (name, amount, optional date) that shows how much is left and how much to put aside.
+  Settings → **Add a piggy bank** makes more of them, each with its own name, icon, color, balance
+  and goal. Deleting one puts its money back into the wallet.
 - **Calendar**: shifts in the color of their job, a dot for days with expenses.
 - **Analysis**: in and out per month and per year, and expenses or income by category.
-- **Settings**: jobs, categories, the balance, appearance, language, backups.
+- **Settings**: the balance, piggy banks, jobs, categories, appearance, language, backups.
 
 ## Files
 | File | What it does |

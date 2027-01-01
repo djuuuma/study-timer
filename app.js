@@ -2,23 +2,25 @@
 
 /* ---------- Lova: what I have, what came in, where it went ----------
  * Data (localStorage, this device only):
- *   opening: { at, date, wallet, piggy, set }   what the user had at that moment
+ *   opening: { at, date, wallet, pots: { [pot id]: amount }, set }   what the user had at that moment
  *   jobs:    [{ id, name, hours, amount, color, archived? }]          one-tap income
  *   cats:    [{ id, dir: 'in' | 'out', name, icon, color, archived? }]
  *   tx:      [{ id, dir: 'in' | 'out', cat, amount, date: 'YYYY-MM-DD', at, hours?, note? }]
- *   goal:    { name, amount, date? } or null                      what the piggy bank is for
- * tx.cat is the id of a job, of a category, or 'piggy'. The piggy bank is a second account:
- * 'out' to it leaves the wallet and lands there, 'in' from it comes back.
+ *   pots:    [{ id, name, icon, color, goal, archived? }]             the piggy banks
+ *            goal: { name?, amount, date? } or null
+ * tx.cat is the id of a job, of a category, or of a pot. A pot is an account next to the wallet:
+ * 'out' to it leaves the wallet and lands there, 'in' from it comes back. The first pot, 'piggy',
+ * is always there. It has no name of its own (it is translated), so its goal has one instead.
  *
  * Balances are never stored. They are the opening amounts plus every entry that is newer than
  * the opening, so older entries stay in the analysis without counting money twice.
  *
  * Files: icons.js, i18n.js (texts), migrate.js (data from the old timer app), app.js.
  */
-const APP_VERSION = '23'; // bump on every release; must match VERSION in service-worker.js
+const APP_VERSION = '24'; // bump on every release; must match VERSION in service-worker.js
 const KEY = 'lova.v1';
 const SETTINGS_KEY = 'lova.settings';
-const DATA_VERSION = 1;
+const DATA_VERSION = 2; // 1: a single piggy bank, in `goal` and `opening.piggy`
 const PIGGY = 'piggy';
 const DAY_MS = 86400000;
 
@@ -129,9 +131,10 @@ function firstCats() {
   ];
 }
 const nextJobColor = (jobs) => JOB_COLORS.find((c) => !jobs.some((j) => j.color === c)) || JOB_COLORS[jobs.length % JOB_COLORS.length];
+const firstPot = (goal = null) => ({ id: PIGGY, icon: 'piggy', color: PIGGY_COLOR, goal });
 const freshState = () => ({
-  version: DATA_VERSION, jobs: [], cats: firstCats(), tx: [], goal: null,
-  opening: { at: Date.now(), date: today(), wallet: 0, piggy: 0, set: false },
+  version: DATA_VERSION, jobs: [], cats: firstCats(), tx: [], pots: [firstPot()],
+  opening: { at: Date.now(), date: today(), wallet: 0, pots: {}, set: false },
 });
 
 const isWallet = (s) => !!s && Array.isArray(s.tx) && Array.isArray(s.jobs) && Array.isArray(s.cats) && !!s.opening;
@@ -146,17 +149,26 @@ function normalize(s) {
     if (!COLORS.includes(c.color)) c.color = COLORS[i % COLORS.length];
     if (!CAT_ICONS[c.icon]) c.icon = 'other';
   });
-  const known = { in: new Set([PIGGY, ...s.jobs.map((j) => j.id)]), out: new Set([PIGGY]) };
+  const readGoal = (g) => (g && Number.isFinite(g.amount) && g.amount > 0
+    ? { ...(typeof g.name === 'string' ? { name: g.name } : {}), amount: g.amount, ...(/^\d{4}-\d{2}-\d{2}$/.test(g.date) ? { date: g.date } : {}) } : null);
+  const pots = Array.isArray(s.pots) ? s.pots : [firstPot(s.goal)]; // s.goal: data version 1
+  s.pots = [firstPot(readGoal(pots.find((p) => p && p.id === PIGGY)?.goal)),
+    ...pots.filter((p) => p && p.id && p.id !== PIGGY && typeof p.name === 'string').map((p) => ({
+      id: p.id, name: p.name, icon: CAT_ICONS[p.icon] ? p.icon : 'piggy', color: COLORS.includes(p.color) ? p.color : PIGGY_COLOR,
+      goal: readGoal(p.goal), ...(p.archived ? { archived: true } : {}),
+    }))];
+  delete s.goal;
+  const potIds = s.pots.map((p) => p.id);
+  const known = { in: new Set([...potIds, ...s.jobs.map((j) => j.id)]), out: new Set(potIds) };
   s.cats.forEach((c) => known[c.dir].add(c.id));
   s.tx = s.tx.filter((x) => x && x.id && known[x.dir]?.has(x.cat) && ok(x.amount) && /^\d{4}-\d{2}-\d{2}$/.test(x.date) && Number.isFinite(x.at));
   const o = s.opening;
+  const inPots = o.pots || { [PIGGY]: o.piggy }; // o.piggy: data version 1
   s.opening = {
     at: Number.isFinite(o.at) ? o.at : Date.now(), date: /^\d{4}-\d{2}-\d{2}$/.test(o.date) ? o.date : today(),
-    wallet: Number.isFinite(o.wallet) ? o.wallet : 0, piggy: Number.isFinite(o.piggy) ? o.piggy : 0, set: o.set === true,
+    wallet: Number.isFinite(o.wallet) ? o.wallet : 0, set: o.set === true,
+    pots: Object.fromEntries(potIds.filter((id) => Number.isFinite(inPots[id])).map((id) => [id, inPots[id]])),
   };
-  const g = s.goal;
-  s.goal = g && typeof g.name === 'string' && Number.isFinite(g.amount) && g.amount > 0
-    ? { name: g.name, amount: g.amount, ...(/^\d{4}-\d{2}-\d{2}$/.test(g.date) ? { date: g.date } : {}) } : null;
   s.version = DATA_VERSION;
   return s;
 }
@@ -214,10 +226,15 @@ let state; // loaded in Startup
 const job = (id) => state.jobs.find((j) => j.id === id);
 const activeJobs = () => state.jobs.filter((j) => !j.archived);
 const cat = (id) => state.cats.find((c) => c.id === id);
+const pot = (id) => state.pots.find((p) => p.id === id);
+const potName = (p) => (p.id === PIGGY ? t('piggy') : p.name);
 const isShift = (x) => x.dir === 'in' && !!job(x.cat);
+// "Into / From the piggy bank", for entries of a pot.
+const potMove = (x) => (pot(x.cat) ? t(x.dir === 'out' ? 'toPiggy' : 'fromPiggy') : '');
 // Name, icon and color of whatever an entry points at.
 function look(x) {
-  if (x.cat === PIGGY) return { name: t(x.dir === 'out' ? 'toPiggy' : 'fromPiggy'), icon: 'piggy', color: PIGGY_COLOR };
+  const p = pot(x.cat);
+  if (p) return { name: p.id === PIGGY ? potMove(x) : p.name, icon: p.icon, color: p.color };
   const j = job(x.cat);
   return j ? { name: j.name, icon: 'job', color: j.color } : cat(x.cat);
 }
@@ -226,9 +243,11 @@ function look(x) {
 const counts = (x) => x.at > state.opening.at && x.date >= state.opening.date;
 const effect = (x) => (x.dir === 'in' ? x.amount : -x.amount);
 const walletBalance = () => round2(state.tx.reduce((n, x) => n + (counts(x) ? effect(x) : 0), state.opening.wallet));
-const piggyBalance = () => round2(state.tx.reduce((n, x) => n - (x.cat === PIGGY && counts(x) ? effect(x) : 0), state.opening.piggy));
-// How far the savings goal is, 0 to 1; null without a goal.
-const goalPart = (piggy = piggyBalance()) => (state.goal ? Math.min(1, Math.max(0, piggy / state.goal.amount)) : null);
+const potBalance = (id) => round2(state.tx.reduce((n, x) => n - (x.cat === id && counts(x) ? effect(x) : 0), state.opening.pots[id] || 0));
+// A deleted pot comes back into view if money ends up in it again (an old entry was changed).
+const activePots = () => state.pots.filter((p) => !p.archived || potBalance(p.id) !== 0);
+// How far the savings goal of a pot is, 0 to 1; null without a goal.
+const goalPart = (p, have = potBalance(p.id)) => (p.goal ? Math.min(1, Math.max(0, have / p.goal.amount)) : null);
 const newAt = () => Math.max(Date.now(), state.opening.at + 1, ...state.tx.slice(-1).map((x) => x.at + 1)); // always after the last one
 
 const txIn = (prefix) => state.tx.filter((x) => x.date.startsWith(prefix));
@@ -378,22 +397,23 @@ document.addEventListener('touchstart', () => {}, { passive: true });
 /* ---------- Entry rows ---------- */
 const tile = ({ icon: ic, color }) => `<span class="tile" style="--c:${color}">${icon(ic)}</span>`;
 
-// In the piggy bank's own list the sign is the other way round: money put in is a plus.
-function txRow(x, inPiggy = false) {
+// In a pot's own list the sign is the other way round: money put in is a plus.
+function txRow(x, inPot = false) {
   const l = look(x);
-  const plus = (x.dir === 'in') !== inPiggy;
-  const sub = joinDot(x.hours ? hoursText(x.hours) : '', x.note ? esc(x.note) : '');
+  const plus = (x.dir === 'in') !== inPot;
+  const title = inPot ? potMove(x) : l.name;
+  const sub = joinDot(x.hours ? hoursText(x.hours) : '', potMove(x) !== title && potMove(x), x.note ? esc(x.note) : '');
   return `<li><button class="item" data-tx="${esc(x.id)}">${tile(l)}
-    <span class="main"><span class="title">${esc(l.name)}</span>${sub ? `<span class="sub">${sub}</span>` : ''}</span>
+    <span class="main"><span class="title">${esc(title)}</span>${sub ? `<span class="sub">${sub}</span>` : ''}</span>
     <span class="amt ${plus ? 'in' : 'out'}">${signed(plus ? x.amount : -x.amount)}</span></button></li>`;
 }
 
 // Rows under a heading per day, newest first.
-function dayGroups(list, inPiggy = false) {
+function dayGroups(list, inPot = false) {
   const groups = new Map();
   for (const x of newestFirst(list)) groups.set(x.date, [...(groups.get(x.date) || []), x]);
   return [...groups].map(([date, rows]) => `<div class="group" data-group="${date}"><h3>${dayLabel(date)}</h3>
-    <ul class="list">${rows.map((x) => txRow(x, inPiggy)).join('')}</ul></div>`).join('');
+    <ul class="list">${rows.map((x) => txRow(x, inPot)).join('')}</ul></div>`).join('');
 }
 
 /* ---------- Wallet (home) ---------- */
@@ -404,13 +424,10 @@ function renderHome() {
   $('#flow-month').textContent = monthName(m);
   $('#flow-in').textContent = money(sum(month, 'in'));
   $('#flow-out').textContent = money(sum(month, 'out'));
-  setNumber($('#piggy-amount'), piggyBalance());
-  $('#piggy-total').textContent = t('withWallet', money(walletBalance() + piggyBalance()));
-  const g = state.goal;
-  $('#home-goal').hidden = !g;
-  if (g) {
-    $('#home-goal').innerHTML = `${goalBar()}<span class="line sub"><span>${esc(g.name)}</span><span>${goalPart() === 1 ? t('goalDone') : t('goalLeft', money(g.amount - piggyBalance()))}</span></span>`;
-  }
+  const pots = activePots();
+  const total = money(walletBalance() + pots.reduce((n, p) => n + potBalance(p.id), 0));
+  $('#pots').innerHTML = pots.map((p) => potCard(p, pots.length === 1 ? t('withWallet', total) : '')).join('')
+    + (pots.length > 1 ? `<p class="pots-total"><span>${t('allTogether')}</span><strong>${total}</strong></p>` : '');
 
   const lateBackup = Date.now() - settings.backupAt > 30 * DAY_MS && state.tx.length > 0;
   $('#notice').innerHTML = !state.opening.set
@@ -429,41 +446,59 @@ function renderHome() {
   $('#show-all').hidden = state.tx.length <= latest.length;
 }
 
-/* ---------- Piggy bank ---------- */
-const goalBar = () => `<span class="goal-bar"><i style="width:${goalPart() * 100}%"></i></span>`;
+/* ---------- Piggy banks ---------- */
+let shownPot = PIGGY; // the one whose page is open
+const openedPot = () => pot(shownPot) || pot(PIGGY);
+
+const goalBar = (p) => `<span class="goal-bar" data-goal-of="${esc(p.id)}"><i style="width:${goalPart(p) * 100}%"></i></span>`;
+const goalRest = (p) => (goalPart(p) === 1 ? t('goalDone') : t('goalLeft', money(p.goal.amount - potBalance(p.id))));
+
+// A pot on the home screen.
+function potCard(p, sub) {
+  const g = p.goal;
+  return `<button class="piggy-card" data-open-pot="${esc(p.id)}" style="--c:${p.color}">${tile(p)}
+      <span class="main"><span class="title">${esc(potName(p))}</span>${sub ? `<span class="sub">${sub}</span>` : ''}</span>
+      <strong>${money(potBalance(p.id))}</strong><span class="chev">${icon('next')}</span>
+      ${g ? `<span class="home-goal">${goalBar(p)}<span class="line sub"><span>${g.name ? esc(g.name) : t('goalOf', money(potBalance(p.id)), money(g.amount))}</span><span>${goalRest(p)}</span></span></span>` : ''}</button>`;
+}
 
 // What to put aside to make the date: per month, per week, or the days left.
-function goalPace() {
-  const { amount, date } = state.goal;
+function goalPace(p) {
+  const { amount, date } = p.goal;
   if (!date) return '';
   const days = Math.round((keyToDate(date) - keyToDate(today())) / DAY_MS);
   const by = `${shortDay(date)}${date.slice(0, 4) === today().slice(0, 4) ? '' : ` ${date.slice(0, 4)}`}`;
   if (days < 0) return t('goalLate', by);
   if (days <= 7) return days ? t('goalDays', plural(days, 'day')) : t('goalToday');
-  const left = amount - piggyBalance();
+  const left = amount - potBalance(p.id);
   return days > 45 ? t('perMonth', money(Math.ceil(left / (days / 30.4375))), by) : t('perWeek', money(Math.ceil(left / (days / 7))), by);
 }
 
-function renderGoal() {
-  const g = state.goal;
+function renderGoal(p) {
+  const g = p.goal;
   if (!g) {
     $('#goal').innerHTML = `<button class="goal-new" data-goal>${icon('target')}<span>${t('setGoal')}</span></button>`;
     return;
   }
-  const done = goalPart() === 1;
+  const done = goalPart(p) === 1;
   $('#goal').innerHTML = `<button class="goal-card" data-goal>
-    <span class="goal-head">${tile({ icon: done ? 'trophy' : 'target', color: PIGGY_COLOR })}
-      <span class="main"><span class="title">${esc(g.name)}</span><span class="sub">${t('goalOf', money(piggyBalance()), money(g.amount))}</span></span>
-      <strong>${Math.floor(goalPart() * 100)}%</strong></span>
-    ${goalBar()}
-    <span class="goal-foot"><strong>${done ? t('goalDone') : t('goalLeft', money(g.amount - piggyBalance()))}</strong><span>${done ? '' : goalPace()}</span></span></button>`;
+    <span class="goal-head">${tile({ icon: done ? 'trophy' : 'target', color: p.color })}
+      <span class="main"><span class="title">${esc(g.name || t('editGoal'))}</span><span class="sub">${t('goalOf', money(potBalance(p.id)), money(g.amount))}</span></span>
+      <strong>${Math.floor(goalPart(p) * 100)}%</strong></span>
+    ${goalBar(p)}
+    <span class="goal-foot"><strong>${goalRest(p)}</strong><span>${done ? '' : goalPace(p)}</span></span></button>`;
 }
 
-function renderPiggy() {
-  renderGoal();
-  const list = state.tx.filter((x) => x.cat === PIGGY);
-  setNumber($('#piggy-balance'), piggyBalance());
-  $('#piggy-list').innerHTML = list.length ? dayGroups(list, true) : `<div class="empty"><p>${t('piggyHint')}</p></div>`;
+function renderPot() {
+  const p = openedPot();
+  $('#view-pot').style.setProperty('--c', p.color);
+  $('#pot-name').textContent = potName(p);
+  $('#pot-mark').innerHTML = icon(p.icon);
+  $('#pot-edit').hidden = p.id === PIGGY;
+  renderGoal(p);
+  const list = state.tx.filter((x) => x.cat === p.id);
+  setNumber($('#pot-balance'), potBalance(p.id));
+  $('#pot-list').innerHTML = list.length ? dayGroups(list, true) : `<div class="empty"><p>${t('piggyHint')}</p></div>`;
 }
 
 /* ---------- All entries, with search ---------- */
@@ -475,7 +510,7 @@ function renderAll() {
   const words = $('#all-search').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const found = newestFirst(state.tx).filter((x) => {
     if (allFilter && !(x.cat === allFilter.cat && x.dir === allFilter.dir && x.date.startsWith(allFilter.prefix))) return false;
-    const text = `${look(x).name} ${x.note || ''} ${num(x.amount)} ${dayLabel(x.date)}`.toLowerCase();
+    const text = `${look(x).name} ${potMove(x)} ${x.note || ''} ${num(x.amount)} ${dayLabel(x.date)}`.toLowerCase();
     return words.every((w) => text.includes(w));
   });
   $('#all-filter').innerHTML = allFilter ? `<button class="chip" data-clear-filter>${esc(allFilter.label)} ${icon('close')}</button>` : '';
@@ -533,7 +568,7 @@ function renderCalendar() {
   for (let d = 1; d <= days; d++) {
     const key = `${monthKey(y, m)}-${pad(d)}`;
     const on = list.filter((x) => x.date === key);
-    const got = on.filter((x) => x.dir === 'in' && x.cat !== PIGGY);
+    const got = on.filter((x) => x.dir === 'in' && !pot(x.cat));
     const out = on.some((x) => x.dir === 'out');
     const colors = [...new Set(got.map((x) => (isShift(x) ? job(x.cat).color : OTHER)))];
     other ||= colors.includes(OTHER);
@@ -655,8 +690,11 @@ function splitRows(list) {
 /* ---------- Settings view ---------- */
 function renderSettings() {
   $('#set-wallet').textContent = money(walletBalance());
-  $('#set-piggy').textContent = money(piggyBalance());
-  const row = (attr, id, v, sub) => `<li><button class="item" ${attr}="${esc(id)}">${tile(v)}<span class="main"><span class="title">${esc(v.name)}</span>${sub ? `<span class="sub">${sub}</span>` : ''}</span><span class="chev">${icon('next')}</span></button></li>`;
+  const chev = `<span class="chev">${icon('next')}</span>`;
+  $('#set-pots').innerHTML = activePots().map((p) => (p.id === PIGGY
+    ? `<div class="setting"><span>${t('piggy')}</span><strong>${money(potBalance(p.id))}</strong></div>`
+    : `<button class="setting" data-pot-edit="${esc(p.id)}"><span class="title">${esc(p.name)}</span><strong>${money(potBalance(p.id))}</strong>${chev}</button>`)).join('');
+  const row = (attr, id, v, sub) => `<li><button class="item" ${attr}="${esc(id)}">${tile(v)}<span class="main"><span class="title">${esc(v.name)}</span>${sub ? `<span class="sub">${sub}</span>` : ''}</span>${chev}</button></li>`;
   const add = (attr, value, text) => `<li><button class="item add-row" ${attr}="${value}">${icon('plus')}<span class="main">${text}</span></button></li>`;
   $('#job-list').innerHTML = activeJobs().map((j) => row('data-job', j.id, { ...j, icon: 'job' }, joinDot(j.hours && hoursText(j.hours), money(j.amount)))).join('') + add('data-job', '', t('addJob'));
   for (const dir of ['out', 'in']) {
@@ -666,9 +704,9 @@ function renderSettings() {
 }
 
 /* ---------- Navigation ---------- */
-const VIEWS = { home: renderHome, all: renderAll, piggy: renderPiggy, calendar: renderCalendar, stats: renderStats, settings: renderSettings };
+const VIEWS = { home: renderHome, all: renderAll, pot: renderPot, calendar: renderCalendar, stats: renderStats, settings: renderSettings };
 const ORDER = Object.keys(VIEWS);
-const TAB_OF = { all: 'home', piggy: 'home' };
+const TAB_OF = { all: 'home', pot: 'home' };
 let currentView = 'home';
 let backTo = 'home';
 
@@ -706,7 +744,7 @@ function growCharts() {
     $$('#stats-chart .track i').forEach((el, i) => anim(el, [{ transform: 'scaleY(0)' }, { transform: 'scaleY(1)' }], { duration: 550, delay: i * 15, fill: 'backwards', easing: 'cubic-bezier(.3, 1.3, .5, 1)' }));
     $$('#split-list .meter i').forEach((el, i) => anim(el, [{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: 550, delay: 80 + i * 40, fill: 'backwards' }));
   }
-  if (currentView === 'piggy') growGoal(0);
+  if (currentView === 'pot') growGoal(openedPot(), 0);
   if (currentView === 'calendar') {
     $$('#cal-days .day.on').forEach((el, i) => anim(el, [{ transform: 'scale(.3)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], { duration: 380, delay: 60 + i * 20, fill: 'backwards', easing: SPRING }));
   }
@@ -726,14 +764,16 @@ window.addEventListener('storage', (e) => { // another tab changed something
   if (e.key === SETTINGS_KEY) { settings = loadSettings(); applySettings(); }
 });
 
-// Moves the goal's bar from where it was to where it is now.
-function growGoal(from, delay = 0) {
-  if (goalPart() === null || from === null || from === goalPart()) return;
-  $$('.goal-bar i').forEach((el) => anim(el, [{ width: `${from * 100}%` }, { width: `${goalPart() * 100}%` }], { duration: 700, delay, fill: 'backwards' }));
+// Moves the bar of a pot's goal from where it was to where it is now.
+function growGoal(p, from, delay = 0) {
+  const to = goalPart(p);
+  if (to === null || from === null || from === to) return;
+  $$('.goal-bar').filter((el) => el.dataset.goalOf === p.id)
+    .forEach((el) => anim(el.firstChild, [{ width: `${from * 100}%` }, { width: `${to * 100}%` }], { duration: 700, delay, fill: 'backwards' }));
 }
-function celebrate(el) {
+function celebrate(el, color) {
   const at = centerOf(el);
-  burst(at, PIGGY_COLOR, 22);
+  burst(at, color, 22);
   burst(at, '#ffc94d', 16);
   pop(el, 1.5);
 }
@@ -745,7 +785,8 @@ function changeTx(change, { tx = null, from = null } = {}) {
   const visible = (sel) => $$(sel).filter((el) => el.offsetParent !== null);
   const tops = (sel, key) => new Map(visible(sel).map((el) => [el.dataset[key], el.getBoundingClientRect().top]));
   const oldRows = tops('[data-tx]', 'tx'), oldGroups = tops('[data-group]', 'group');
-  const was = { wallet: walletBalance(), piggy: piggyBalance(), goal: goalPart() };
+  const balances = () => ({ wallet: walletBalance(), pots: new Map(state.pots.map((p) => [p.id, potBalance(p.id)])) });
+  const was = balances();
   change();
   save();
   render();
@@ -770,36 +811,48 @@ function changeTx(change, { tx = null, from = null } = {}) {
     if (!isNew && Math.abs(d - group) > 1) anim(el, [{ transform: `translateY(${d - group}px)` }, { transform: 'none' }], { duration: 380 });
   }
 
-  const now = { wallet: walletBalance(), piggy: piggyBalance() };
-  const reached = was.goal !== null && was.goal < 1 && goalPart() === 1;
-  if (currentView === 'piggy') {
-    countTo($('#piggy-balance'), was.piggy, now.piggy);
-    growGoal(was.goal);
-    if (reached) celebrate($('#goal .tile'));
+  const now = balances();
+  const partWas = (p) => goalPart(p, was.pots.get(p.id));
+  const reached = (p) => p.goal && partWas(p) < 1 && goalPart(p) === 1;
+  if (currentView === 'pot') {
+    const p = openedPot();
+    countTo($('#pot-balance'), was.pots.get(p.id), now.pots.get(p.id));
+    growGoal(p, partWas(p));
+    if (reached(p)) celebrate($('#goal .tile'), p.color);
     return;
   }
   if (currentView !== 'home') return;
-  const wallet = $('#balance'), piggy = $('#piggy-amount');
-  if (!tx || (was.wallet === now.wallet && was.piggy === now.piggy)) {
+  const wallet = $('#balance');
+  const card = (id) => $$('[data-open-pot]').find((el) => el.dataset.openPot === id);
+  const countPot = (p) => { const el = card(p.id)?.querySelector('strong'); if (el) countTo(el, was.pots.get(p.id), now.pots.get(p.id)); };
+  const into = tx && tx.dir === 'out' && card(tx.cat) ? pot(tx.cat) : null; // the pot that receives
+  for (const p of activePots()) {
+    if (p !== into) countPot(p);
+    growGoal(p, partWas(p), p === into ? 650 : 0); // 650 ms = the flight
+  }
+  if (!tx || (was.wallet === now.wallet && !state.pots.some((p) => was.pots.get(p.id) !== now.pots.get(p.id)))) {
     countTo(wallet, was.wallet, now.wallet);
-    countTo(piggy, was.piggy, now.piggy);
+    if (into) countPot(into);
     return;
   }
   // The side that receives waits at its old value until the money lands.
   const seq = ++flightSeq;
   const l = look(tx);
-  const landing = tx.dir === 'in' ? wallet : tx.cat === PIGGY ? piggy : null;
-  growGoal(was.goal, landing === piggy ? 650 : 0); // 650 ms = the flight
+  const source = tx.dir === 'in' && card(tx.cat)?.querySelector('strong'); // the pot it comes out of
+  const landing = tx.dir === 'in' ? wallet : into && card(into.id).querySelector('strong');
   if (landing !== wallet) countTo(wallet, was.wallet, now.wallet); else setNumber(wallet, was.wallet);
-  if (landing !== piggy) countTo(piggy, was.piggy, now.piggy); else setNumber(piggy, was.piggy);
+  if (into) setNumber(landing, was.pots.get(into.id));
   const row = visible('[data-tx]').find((el) => el.dataset.tx === tx.id);
-  const start = tx.dir === 'out' ? centerOf(wallet) : tx.cat === PIGGY ? centerOf(piggy) : from || centerOf($('#add'));
+  const start = tx.dir === 'out' ? centerOf(wallet) : source ? centerOf(source) : from || centerOf($('#add'));
   const end = landing ? centerOf(landing) : row ? centerOf(row.querySelector('.tile')) : { x: start.x, y: start.y + 160 };
   if (from) burst(from, l.color);
   fly(start, end, signed(effect(tx)), l.color, () => {
     if (seq !== flightSeq || currentView !== 'home') return; // a newer change owns the numbers
     if (landing === wallet) countTo(wallet, was.wallet, now.wallet);
-    if (landing === piggy) { countTo(piggy, was.piggy, now.piggy); if (reached) celebrate($('#open-piggy .tile')); else pop($('#open-piggy .tile'), 1.35); }
+    if (!into || !card(into.id)) return;
+    countPot(into);
+    const mark = card(into.id).querySelector('.tile');
+    if (reached(into)) celebrate(mark, into.color); else pop(mark, 1.35);
   });
 }
 let flightSeq = 0;
@@ -830,14 +883,18 @@ $('#notice').addEventListener('click', (e) => {
   if (what === 'backup') exportJson();
   if (what === 'later') { settings.backupAt = Date.now() - 23 * DAY_MS; saveSettings(); render(); } // again in a week
 });
-$('#open-piggy').addEventListener('click', () => show('piggy'));
+$('#pots').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-open-pot]');
+  if (b) openPot(b.dataset.openPot);
+});
+function openPot(id) { shownPot = id; show('pot'); }
 $('#show-all').addEventListener('click', () => { allFilter = null; $('#all-search').value = ''; allShown = PAGE; show('all'); });
 $$('[data-back]').forEach((b) => b.addEventListener('click', () => show(b.dataset.back || backTo)));
 $('#all-search').addEventListener('input', () => { allShown = PAGE; renderAll(); });
 $('#all-more').addEventListener('click', () => { allShown += PAGE; renderAll(); });
 $('#all-filter').addEventListener('click', () => { allFilter = null; renderAll(); });
-$('#piggy-put').addEventListener('click', () => openTx({ dir: 'out', cat: PIGGY }));
-$('#piggy-take').addEventListener('click', () => openTx({ dir: 'in', cat: PIGGY }));
+$('#pot-put').addEventListener('click', () => openTx({ dir: 'out', cat: openedPot().id }));
+$('#pot-take').addEventListener('click', () => openTx({ dir: 'in', cat: openedPot().id }));
 document.addEventListener('click', (e) => {
   const row = e.target.closest('[data-tx]');
   if (row) openTx({ id: row.dataset.tx });
@@ -925,17 +982,17 @@ function endScrub() {
 
 /* ---------- Entry form (add and edit) ---------- */
 const txDlg = $('#tx-dialog');
-// piggyOnly: opened from the piggy bank (or for one of its entries). The form then only asks
-// put in or take out, because expense / income reads the wrong way round from there.
-let form = null; // { id, dir, cat, amount (typed text), typed, hours, piggyOnly }
+// potOnly: opened from a pot (or for one of its entries). The form then only asks put in or
+// take out, because expense / income reads the wrong way round from there.
+let form = null; // { id, dir, cat, amount (typed text), typed, hours, potOnly }
 
 function openTx({ id = null, dir = 'out', cat: preset = null, date = today() } = {}) {
   const x = id && state.tx.find((y) => y.id === id);
   if (id && !x) return;
   form = x ? { id: x.id, dir: x.dir, cat: x.cat, amount: num(x.amount), typed: false, hours: x.hours || 0 }
     : { id: null, dir, cat: preset, amount: '', typed: true, hours: 0 };
-  form.piggyOnly = form.cat === PIGGY;
-  const names = form.piggyOnly ? { out: 'putIn', in: 'takeOut' } : { out: 'expense', in: 'income' };
+  form.potOnly = !!pot(form.cat);
+  const names = form.potOnly ? { out: 'putIn', in: 'takeOut' } : { out: 'expense', in: 'income' };
   $$('#tx-dir button').forEach((b) => { b.textContent = t(names[b.dataset.dir]); });
   $('#tx-date').max = today();
   $('#tx-date').value = x ? x.date : date;
@@ -951,14 +1008,14 @@ function openTx({ id = null, dir = 'out', cat: preset = null, date = today() } =
 // What the form offers on each side. A deleted job or category shows only on its own entries.
 function txChoices() {
   const alive = (c) => !c.archived || c.id === form.cat;
-  const piggy = { id: PIGGY, name: t(form.dir === 'out' ? 'piggy' : 'fromPiggyTile'), icon: 'piggy', color: PIGGY_COLOR };
+  const pots = activePots().map((p) => ({ ...p, name: p.id === PIGGY && form.dir === 'in' ? t('fromPiggyTile') : potName(p) }));
   const cats = state.cats.filter((c) => c.dir === form.dir && alive(c));
-  return form.dir === 'out' ? [...cats, piggy] : [...state.jobs.filter(alive).map((j) => ({ ...j, icon: 'job' })), ...cats, piggy];
+  return form.dir === 'out' ? [...cats, ...pots] : [...state.jobs.filter(alive).map((j) => ({ ...j, icon: 'job' })), ...cats, ...pots];
 }
 
 function renderTx() {
   $$('#tx-dir button').forEach((b) => markPressed(b, b.dataset.dir === form.dir));
-  $('#tx-cats').hidden = form.piggyOnly;
+  $('#tx-cats').hidden = form.potOnly;
   $('#tx-currency').textContent = settings.currency;
   $('#tx-cats').innerHTML = txChoices().map((c) => `<button type="button" class="cat${c.id === form.cat ? ' active' : ''}" data-pick="${esc(c.id)}" aria-pressed="${c.id === form.cat}" style="--c:${c.color}">
       <span class="tile">${icon(c.icon)}</span><span class="cap">${esc(c.name)}</span></button>`).join('')
@@ -969,7 +1026,7 @@ function renderTx() {
 }
 // The amount and everything that depends on it or on the date.
 function renderTxAmount() {
-  const plus = (form.dir === 'in') !== form.piggyOnly; // seen from the piggy bank, putting in is a plus
+  const plus = (form.dir === 'in') !== form.potOnly; // seen from the pot, putting in is a plus
   txDlg.dataset.sign = plus ? 'plus' : 'minus';
   $('#tx-amount').textContent = `${plus ? '+' : '−'} ${form.amount || '0'}`;
   $('#tx-amount').classList.toggle('zero', !form.amount);
@@ -981,12 +1038,16 @@ function renderTxAmount() {
   $('#tx-hint').hidden = !(state.opening.set && early);
 
   // Both balances as they will be after saving.
-  $('#tx-move').hidden = form.cat !== PIGGY;
+  const p = pot(form.cat);
+  $('#tx-move').hidden = !p;
+  if (!p) return;
   $('#tx-move').dataset.dir = form.dir;
+  $('#tx-move').style.setProperty('--c', p.color);
   const was = old && counts(old) ? effect(old) : 0;
   const now = early ? 0 : (parseNum(form.amount.replace(/[.,]$/, '')) || 0) * (form.dir === 'in' ? 1 : -1);
   $('#move-wallet').textContent = money(walletBalance() - was + now);
-  $('#move-piggy').textContent = money(piggyBalance() + (old && old.cat === PIGGY ? was : 0) - now);
+  $('#move-pot-name').textContent = potName(p);
+  $('#move-pot').textContent = money(potBalance(p.id) + (old && old.cat === p.id ? was : 0) - now);
 }
 $('#tx-date').addEventListener('change', renderTxAmount);
 
@@ -994,7 +1055,7 @@ $('#tx-dir').addEventListener('click', (e) => {
   const b = e.target.closest('[data-dir]');
   if (!b || b.dataset.dir === form.dir) return;
   form.dir = b.dataset.dir;
-  if (!form.piggyOnly) form.cat = null;
+  if (!form.potOnly) form.cat = null;
   formError('#tx-error', '');
   renderTx();
   slideIn($('#tx-cats'), form.dir === 'in' ? 1 : -1);
@@ -1064,21 +1125,22 @@ $('#tx-form').addEventListener('submit', (e) => {
   if (form.dir === 'in' && job(form.cat)) x.hours = form.hours;
   const note = $('#tx-note').value.trim();
   if (note) x.note = note;
-  // You can't take out more than the piggy bank holds.
-  if (x.cat === PIGGY && x.dir === 'in' && counts(x)) {
-    const have = round2(piggyBalance() + (old && old.cat === PIGGY && counts(old) ? effect(old) : 0));
+  // You can't take out more than the pot holds.
+  const p = pot(x.cat);
+  if (p && x.dir === 'in' && counts(x)) {
+    const have = round2(potBalance(p.id) + (old && old.cat === p.id && counts(old) ? effect(old) : 0));
     if (amount > have) return formError('#tx-error', t('piggyShort', money(Math.max(0, have))));
   }
   txDlg.close();
   if (navigator.vibrate) navigator.vibrate(15);
   if (currentView === 'calendar' && date.startsWith(periodPrefix())) pickedDay = date;
-  const wasPart = goalPart();
+  const wasPart = p ? goalPart(p) : null;
   changeTx(() => {
     if (old) state.tx[state.tx.indexOf(old)] = x;
     else state.tx.push(x);
   }, { tx: x });
-  const reached = wasPart !== null && wasPart < 1 && goalPart() === 1;
-  toast(reached ? t('goalReached', state.goal.name) : old ? t('saved') : t('added', look(x).name), () => changeTx(() => {
+  const reached = wasPart !== null && wasPart < 1 && goalPart(p) === 1;
+  toast(reached ? t('goalReached', p.goal.name || potName(p)) : old ? t('saved') : t('added', look(x).name), () => changeTx(() => {
     state.tx = old ? state.tx.map((y) => (y.id === x.id ? old : y)) : state.tx.filter((y) => y.id !== x.id);
   }));
 });
@@ -1091,24 +1153,30 @@ function openOpening() {
   $('#op-title').textContent = t(set ? 'fixBalance' : 'openTitle');
   $('#op-msg').textContent = t(set ? 'fixMsg' : 'openMsg');
   $('#op-wallet').value = set ? num(walletBalance()) : '';
-  $('#op-piggy').value = num(piggyBalance());
+  $('#op-pots').innerHTML = activePots().map((p) => `<label><span>${p.id === PIGGY ? t('openPiggy') : esc(p.name)}</span>
+      <input data-pot="${esc(p.id)}" inputmode="decimal" autocomplete="off" placeholder="0" value="${esc(num(potBalance(p.id)))}"></label>`).join('');
   formError('#op-error', '');
   $('#opening-dialog').showModal();
 }
 $('#opening-form').addEventListener('submit', (e) => {
   e.preventDefault();
   const read = (v) => { const minus = /^[-−]/.test(v.trim()); const n = parseNum(v.trim().replace(/^[-−]\s*/, '')); return n === null ? null : minus ? -n : n; };
-  const wallet = read($('#op-wallet').value), piggy = read($('#op-piggy').value || '0');
-  if (wallet === null || piggy === null) return formError('#op-error', t('errAmount'));
+  const wallet = read($('#op-wallet').value);
+  const pots = Object.fromEntries($$('#op-pots input').map((el) => [el.dataset.pot, read(el.value || '0')]));
+  if (wallet === null || Object.values(pots).includes(null)) return formError('#op-error', t('errAmount'));
   $('#opening-dialog').close();
-  changeTx(() => { state.opening = { at: Math.max(Date.now(), ...state.tx.map((x) => x.at)), date: today(), wallet, piggy, set: true }; });
+  changeTx(() => { state.opening = { at: Math.max(Date.now(), ...state.tx.map((x) => x.at)), date: today(), wallet, pots, set: true }; });
 });
 $('#fix-balance').addEventListener('click', openOpening);
 
-/* ---------- Savings goal ---------- */
+/* ---------- Savings goal of the first piggy bank ----------
+ * The others are made for one goal, so theirs is part of their own form (below).
+ */
 $('#goal').addEventListener('click', (e) => {
   if (!e.target.closest('[data-goal]')) return;
-  const g = state.goal;
+  const p = openedPot();
+  if (p.id !== PIGGY) { openPotForm(p.id); return; }
+  const g = p.goal;
   $('#gd-title').textContent = t(g ? 'editGoal' : 'setGoal');
   $('#gd-name').value = g ? g.name : '';
   $('#gd-amount').value = g ? num(g.amount) : '';
@@ -1119,12 +1187,14 @@ $('#goal').addEventListener('click', (e) => {
   $('#goal-dialog').showModal();
 });
 function setGoal(goal) {
-  const from = goalPart() ?? 0;
-  state.goal = goal;
+  const p = pot(PIGGY);
+  const from = goalPart(p) ?? 0;
+  p.goal = goal;
   save();
   render();
-  growGoal(from);
+  growGoal(p, from);
 }
+const badGoalDate = (date, old) => !!date && date <= today() && date !== old?.date; // a passed date may stay
 $('#goal-form').addEventListener('submit', (e) => {
   e.preventDefault();
   const name = $('#gd-name').value.trim();
@@ -1132,15 +1202,72 @@ $('#goal-form').addEventListener('submit', (e) => {
   const date = $('#gd-date').value;
   if (!name) return formError('#gd-error', t('badName'));
   if (!amount) return formError('#gd-error', t('errAmount'));
-  if (date && date <= today() && date !== state.goal?.date) return formError('#gd-error', t('errGoalDate'));
+  if (badGoalDate(date, pot(PIGGY).goal)) return formError('#gd-error', t('errGoalDate'));
   $('#goal-dialog').close();
   setGoal({ name, amount, ...(date ? { date } : {}) });
 });
 $('#gd-delete').addEventListener('click', () => {
-  const old = state.goal;
+  const old = pot(PIGGY).goal;
   $('#goal-dialog').close();
   setGoal(null);
   toast(t('goalDeleted'), () => setGoal(old));
+});
+
+/* ---------- More piggy banks ---------- */
+let editingPot = null; // { id, icon, color }
+function openPotForm(id = null) {
+  const p = id ? pot(id) : null;
+  const free = COLORS.find((c) => !activePots().some((x) => x.color === c)) || COLORS[state.pots.length % COLORS.length];
+  editingPot = p ? { id: p.id, icon: p.icon, color: p.color } : { id: null, icon: 'piggy', color: free };
+  $('#pd-title').textContent = t(p ? 'editPot' : 'addPot');
+  $('#pd-name').value = p ? p.name : '';
+  $('#pd-amount').value = p?.goal ? num(p.goal.amount) : '';
+  $('#pd-amount-label').textContent = t('potAmount', settings.currency);
+  $('#pd-date').value = p?.goal?.date || '';
+  $('#pd-delete').hidden = !p;
+  formError('#pd-error', '');
+  renderPickers('#pot-dialog', editingPot);
+  $('#pot-dialog').showModal();
+}
+$('#add-pot').addEventListener('click', () => openPotForm());
+$('#pot-edit').addEventListener('click', () => openPotForm(shownPot));
+$('#set-pots').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-pot-edit]');
+  if (b) openPotForm(b.dataset.potEdit);
+});
+setupPickers('#pot-dialog', () => editingPot, []);
+$('#pot-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const name = $('#pd-name').value.trim();
+  const typed = $('#pd-amount').value.trim();
+  const amount = parseNum(typed);
+  const date = $('#pd-date').value;
+  const { id, icon: ic, color } = editingPot;
+  if (!name) return formError('#pd-error', t('badName'));
+  if (!amount && (typed || date)) return formError('#pd-error', t('errAmount')); // a date needs an amount
+  if (badGoalDate(date, id && pot(id).goal)) return formError('#pd-error', t('errGoalDate'));
+  let p = id ? pot(id) : reviveByName(state.pots.slice(1), name);
+  const from = p ? goalPart(p) ?? 0 : 0;
+  if (!p) state.pots.push(p = { id: uid() });
+  Object.assign(p, { name, icon: ic, color, goal: amount ? { amount, ...(date ? { date } : {}) } : null, archived: false });
+  save();
+  $('#pot-dialog').close();
+  if (!id) { openPot(p.id); toast(t('added', name)); return; } // ready for the first amount
+  render();
+  growGoal(p, from);
+});
+// What is in the pot goes back to the wallet; its entries stay.
+$('#pd-delete').addEventListener('click', async () => {
+  const p = pot(editingPot.id);
+  const have = potBalance(p.id);
+  const n = state.tx.filter((x) => x.cat === p.id).length;
+  const message = [have && t('potBack', money(have)), n && t('potKeep', plural(n, 'entry'))].filter(Boolean).join(' ');
+  if (!await ask({ title: t('deleteQ', p.name), message, ok: t('delete'), danger: true })) return;
+  if (have) state.tx.push({ id: uid(), dir: have > 0 ? 'in' : 'out', cat: p.id, amount: Math.abs(have), date: today(), at: newAt() });
+  p.archived = true; // never removed, so undoing an entry of it still works
+  save();
+  $('#pot-dialog').close();
+  if (currentView === 'pot') show('home'); else render();
 });
 
 /* ---------- Jobs ---------- */
@@ -1194,6 +1321,7 @@ $('#jd-delete').addEventListener('click', async () => { if (await removeSource('
 
 /* ---------- Categories ---------- */
 let editingCat = null; // { id, dir, icon, color }
+const CAT_RESERVED = ['piggy', 'job']; // icons with a meaning of their own
 function openCat(id, dir) {
   const c = id ? cat(id) : null;
   const free = COLORS.find((x) => !state.cats.some((y) => y.dir === dir && !y.archived && y.color === x)) || COLORS[state.cats.length % COLORS.length];
@@ -1202,24 +1330,28 @@ function openCat(id, dir) {
   $('#cd-name').value = c ? c.name : '';
   $('#cd-delete').hidden = !c;
   formError('#cd-error', '');
-  renderCatForm();
+  renderPickers('#cat-dialog', editingCat, CAT_RESERVED);
   $('#cat-dialog').showModal();
 }
-function renderCatForm() {
-  const { icon: ic, color } = editingCat;
-  $('#cat-dialog').style.setProperty('--c', color);
-  $('#cd-icons').innerHTML = Object.keys(CAT_ICONS).filter((k) => !['piggy', 'job'].includes(k))
+// The icon and color pickers of a dialog, for `item` = { icon, color, … }. `without`: icons not offered.
+function renderPickers(dlg, item, without = []) {
+  const { icon: ic, color } = item;
+  $(dlg).style.setProperty('--c', color);
+  $(`${dlg} .icon-grid`).innerHTML = Object.keys(CAT_ICONS).filter((k) => !without.includes(k))
     .map((k) => `<button type="button" data-icon="${k}" aria-label="${k}" aria-pressed="${k === ic}" class="${k === ic ? 'active' : ''}">${icon(k)}</button>`).join('');
-  $('#cd-colors').innerHTML = COLORS.map((c, i) => `<button type="button" data-color="${c}" aria-label="${t('colorLabel')} ${i + 1}" aria-pressed="${c === color}" class="${c === color ? 'active' : ''}" style="--c:${c}"></button>`).join('');
+  $(`${dlg} .color-row`).innerHTML = COLORS.map((c, i) => `<button type="button" data-color="${c}" aria-label="${t('colorLabel')} ${i + 1}" aria-pressed="${c === color}" class="${c === color ? 'active' : ''}" style="--c:${c}"></button>`).join('');
 }
-$('#cat-form').addEventListener('click', (e) => {
-  const ic = e.target.closest('[data-icon]'), co = e.target.closest('[data-color]');
-  if (!ic && !co) return;
-  if (ic) editingCat.icon = ic.dataset.icon;
-  if (co) editingCat.color = co.dataset.color;
-  renderCatForm();
-  pop($(ic ? '#cd-icons .active' : '#cd-colors .active'), .7);
-});
+function setupPickers(dlg, editing, without) {
+  $(dlg).addEventListener('click', (e) => {
+    const ic = e.target.closest('[data-icon]'), co = e.target.closest('[data-color]');
+    if (!ic && !co) return;
+    if (ic) editing().icon = ic.dataset.icon;
+    if (co) editing().color = co.dataset.color;
+    renderPickers(dlg, editing(), without);
+    pop($(`${dlg} ${ic ? '.icon-grid' : '.color-row'} .active`), .7);
+  });
+}
+setupPickers('#cat-dialog', () => editingCat, CAT_RESERVED);
 $('#cat-form').addEventListener('submit', (e) => {
   e.preventDefault();
   const name = $('#cd-name').value.trim();
